@@ -49,11 +49,11 @@ CHROME_CSS = ("#MainMenu, footer, .stDeployButton, [data-testid='stMainMenu'], [
 # メニューの動き（秒）。もっとゆっくりにしたいときは数字を大きくしてください
 MENU_SLIDE = 0.7    # メニューが横から出てくる時間
 MENU_START = 0.3    # 最初の文字が出はじめるまでの時間
-MENU_STEP = 0.07    # 文字が1つずつ遅れて出る間隔（上から順に出ます）
+MENU_STEP = 0.05    # 文字が1つずつ遅れて出る間隔（上から順に出ます）
 MENU_FONT = 1.3     # メニューの文字の大きさ（rem）。小さくしたいときは 1.0 のように数字を下げてください
 MENU_DELAYS = "".join(
     f".st-key-drawer > .stElementContainer:nth-child({i}) {{ animation-delay:{MENU_START + i * MENU_STEP:.2f}s; }}\n"
-    for i in range(1, 21))
+    for i in range(1, 31))
 
 
 def _icon(body, fill="none"):
@@ -69,6 +69,8 @@ ICON_HEART = _icon(HEART)                  # 保存がまだ無いとき：線�
 ICON_HEART_ON = _icon(HEART, fill="black")  # 保存があるとき：塗りつぶしのハート
 ICON_SEARCH = _icon("<circle cx='10.5' cy='10.5' r='6.5'/><path d='M15.5 15.5L20.5 20.5'/>")
 ICON_POST = _icon("<path d='M4 4.5H20V16H10.5L6 20.5V16H4Z'/><path d='M12 7.5V13M9.25 10.25H14.75'/>")
+ICON_SHARE = _icon("<circle cx='18' cy='5.5' r='2.6'/><circle cx='6' cy='12' r='2.6'/><circle cx='18' cy='18.5' r='2.6'/>"
+                   "<path d='M8.3 10.8L15.7 6.7M8.3 13.2L15.7 17.3'/>")  # シェアのマーク（丸3つを線でつないだ形）
 # 地図のピンの色（ACCENT と同じ色）
 PIN = [int(ACCENT[i:i + 2], 16) for i in (1, 3, 5)] + [235]
 # 画面の上のほうの部品どうしで共通の、マーク用の下ごしらえ（絵を切り抜いて色を塗る）
@@ -80,6 +82,7 @@ st.markdown(f"""<style>
 html, body, .stApp, .stMarkdown, p, label, button, input, textarea {{ font-family:{SANS} !important; }}
 h1, h2, h3, h4 {{ font-family:{SERIF} !important; font-weight:500; letter-spacing:.08em; color:{DARK}; }}
 .stApp {{ background:{SOFT}; color:{INK}; letter-spacing:.04em; font-variant-numeric:lining-nums; }}
+html {{ color-scheme:light; }}  /* 端末がダークモードでも、入力欄やスクロールバーを明るいままにする */
 div[data-testid="stMarkdownContainer"] a {{ color:{ACCENT} !important; }}
 
 /* ボタンは細い線のふちだけ（押すと濃くなる） */
@@ -157,6 +160,27 @@ div[data-baseweb="select"] > div:focus-within {{ border-color:{DARK} !important;
 [class*="st-key-slide-"] [data-testid="stColumn"], [class*="st-key-slide-"] [data-testid="column"] {{
     flex:0 0 clamp(210px, 23vw, 290px) !important; width:auto !important; min-width:0 !important;
     scroll-snap-align:start; }}
+/* お気に入りのページの切り替え（Favorites ／ Share）。細い下線で、いまの方がわかる */
+.st-key-favtabs {{ margin:.2rem 0 1.6rem; }}
+.st-key-favtabs [data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap !important; justify-content:center;
+    gap:2.4rem !important; }}
+.st-key-favtabs [data-testid="stColumn"], .st-key-favtabs [data-testid="column"] {{ flex:0 0 auto !important;
+    width:auto !important; min-width:0 !important; }}
+.st-key-favtabs .stButton > button {{ width:auto; border:none; border-radius:0; background:transparent; color:{MUTED};
+    padding:.5rem 0; min-height:0; position:relative; }}
+.st-key-favtabs .stButton > button, .st-key-favtabs .stButton > button p {{ font-family:{SERIF} !important;
+    font-size:1.15rem; font-weight:500; letter-spacing:.18em; text-transform:uppercase; }}
+.st-key-favtabs .stButton > button::after {{ content:""; position:absolute; left:0; right:.18em; bottom:2px; height:1px;
+    background:{DARK}; transform:scaleX(0); transform-origin:left; transition:transform .25s; }}
+.st-key-favtabs .stButton > button:hover::after, [class*="st-key-ft-on-"] .stButton > button::after {{
+    transform:scaleX(1); }}
+.st-key-favtabs .stButton > button:hover, .st-key-favtabs .stButton > button:focus:not(:active),
+.st-key-favtabs .stButton > button:active, [class*="st-key-ft-on-"] .stButton > button {{
+    background:transparent; color:{INK}; }}
+.st-key-ft-share .stButton > button, .st-key-ft-on-share .stButton > button {{ padding-left:1.9rem; }}
+.st-key-ft-share .stButton > button::before, .st-key-ft-on-share .stButton > button::before {{ content:""; position:absolute;
+    left:0; top:50%; width:20px; height:20px; margin-top:-10px; background:currentColor; {MASK}
+    -webkit-mask-image:{ICON_SHARE}; mask-image:{ICON_SHARE}; }}
 @media (max-width:900px) {{  /* 幅がせまいと、見出しを1行目に、切り替えを2行目に（はみ出さないように折り返す） */
     .st-key-rankhead [data-testid="stHorizontalBlock"] {{ flex-wrap:wrap !important; gap:.2rem 1.1rem !important; }}
     .st-key-rankhead [data-testid="stColumn"]:first-child, .st-key-rankhead [data-testid="column"]:first-child {{
@@ -312,6 +336,11 @@ header[data-testid="stHeader"] {{ background:rgba(255,255,255,.96) !important; b
 .st-key-drawer .stButton > button p {{ margin:0; }}
 .st-key-drawer .stButton > button:hover, .st-key-drawer .stButton > button:focus:not(:active) {{
     background:transparent; color:{ACCENT}; padding-left:.35rem; }}
+.st-key-drawer .st-key-menu-area {{ margin-top:1.2rem; }}  /* Area は、押すと市の一覧が開く（13市あるので、ふだんは閉じておく） */
+.st-key-drawer .st-key-menu-area .stButton > button, .st-key-drawer .st-key-menu-area .stButton > button p {{
+    font-family:{SERIF} !important; font-size:.95rem; font-weight:500; letter-spacing:.24em; color:{MUTED}; }}
+.st-key-drawer .st-key-menu-area .stButton > button:hover, .st-key-drawer .st-key-menu-area .stButton > button:focus:not(:active) {{
+    color:{ACCENT}; padding-left:0; }}
 .st-key-drawer .st-key-menu-close .stButton > button {{ width:44px; padding:0; border-radius:50%; }}
 .st-key-drawer .st-key-menu-close .stButton > button:hover {{ background:{TINT}; padding:0; }}
 [class*="st-key-menu-sub-"] .stButton > button, [class*="st-key-menu-sub-"] .stButton > button p {{
@@ -332,24 +361,33 @@ header[data-testid="stHeader"] {{ background:rgba(255,255,255,.96) !important; b
 </style>""", unsafe_allow_html=True)
 
 # ---------- データ（まずはサンプル。spots.csv ができたらそちらが本体になります） ----------
-AREAS = {"山口市": (34.186, 131.471)}  # 増やすときは「"宇部市": (緯度, 経度),」のように足す
+AREAS = {  # 山口県の13市（市役所のあたりの緯度・経度）。山口市を先頭にしてあります（先頭が初期値）
+    "山口市": (34.186, 131.471), "下関市": (33.958, 130.941), "宇部市": (33.952, 131.247),
+    "萩市": (34.408, 131.399), "防府市": (34.052, 131.563), "下松市": (34.016, 131.871),
+    "岩国市": (34.167, 132.222), "光市": (33.961, 131.942), "長門市": (34.371, 131.182),
+    "柳井市": (33.963, 132.107), "美祢市": (34.169, 131.206), "周南市": (34.055, 131.806),
+    "山陽小野田市": (33.966, 131.181)}  # 町（周防大島町など）を足すときも、同じ形で「"和木町": (緯度, 経度),」と書く
+DEFAULT_AREA = "山口市"  # 場所がわからないときに使う市
 CATS = ["食", "カフェ", "自然", "遊び", "歴史・アート", "その他"]
 ICONS = {"食": "🍽️", "カフェ": "☕", "自然": "🌿", "遊び": "🎡", "歴史・アート": "🏛️", "その他": "✨"}
 CAT_EN = {"食": "Food", "カフェ": "Cafe", "自然": "Nature", "遊び": "Play",
-          "歴史・アート": "Culture", "その他": "Other"}  # メニュー・ランキングの英語名（ランキングの切り替えに収まる短さ）
+          "歴史・アート": "Culture", "その他": "Other"}  # メニューの英語名（ホームのランキングの切り替えは、日本語のまま出します）
 # カテゴリ名を変えたときの引き継ぎ。古い spots.csv のカテゴリは、下の名前として読む（ここにも無い名前は「その他」になる）
 OLD_CATS = {"グルメ": "食", "海": "自然", "温泉": "その他"}
 # 状況タグ：交通手段（行き方）。投稿するときに選び、ホームのタグから絞り込める。増やすときは両方に足す
-TRANSPORTS = ["車", "電車", "バス", "徒歩"]
-TRANSPORT_EN = {"車": "Car", "電車": "Train", "バス": "Bus", "徒歩": "Walk"}
-AREA_EN = {"山口市": "Yamaguchi City"}  # 場所を増やしたら、ここに英語名も足す（なくても日本語のまま出ます）
+TRANSPORTS = ["車", "電車", "バス", "自転車", "徒歩"]
+TRANSPORT_EN = {"車": "Car", "電車": "Train", "バス": "Bus", "自転車": "Bike", "徒歩": "Walk"}
+AREA_EN = {"山口市": "Yamaguchi City", "下関市": "Shimonoseki City", "宇部市": "Ube City", "萩市": "Hagi City",
+           "防府市": "Hofu City", "下松市": "Kudamatsu City", "岩国市": "Iwakuni City", "光市": "Hikari City",
+           "長門市": "Nagato City", "柳井市": "Yanai City", "美祢市": "Mine City", "周南市": "Shunan City",
+           "山陽小野田市": "Sanyo-Onoda City"}  # 場所を増やしたら、ここに英語名も足す（なくても日本語のまま出ます）
 RANK_N = 10                       # ホームのランキングに出す件数（横にスライドします）
 RANK_TABS = ["すべて", *CATS]      # ランキングの切り替え（すべて ＋ カテゴリごと）
 AGES = ["回答しない", "10代", "20代", "30代", "40代", "50代以上"]
 GENDERS = ["回答しない", "女性", "男性", "その他"]
 MAX_PHOTOS = 5
-MIN_CODE = 6   # 合言葉の最低文字数
-MAX_FAILS = 5  # 合言葉を間違えられる回数（1回の利用中）
+MIN_CODE = 6   # パスワードの最低文字数
+MAX_FAILS = 5  # パスワードを間違えられる回数（1回の利用中）
 MAX_LIST = 50  # お気に入りリストの共有リンクに入れられるスポットの数
 FAV_COOKIE = "kuchikomi_favs"  # この端末にお気に入りを残すための小さなメモの名前
 STORE_FAIL = "保存できませんでした。ネットの調子をみて、しばらくしてからもう一度試してください。"
@@ -370,6 +408,12 @@ def make_spot(i, name, area, cat, budget, transport="", review="ここにクチ�
     return dict(id=i, name=name, area=area, category=cat, budget=budget, transport=transport,
                 review=review, address=address, photo=photo, age=age, gender=gender,
                 edit_hash=edit_hash, lat=lat + random.uniform(-.02, .02), lon=lon + random.uniform(-.02, .02))
+
+
+def area_of(address, fallback=DEFAULT_AREA):
+    """住所の文字から、AREAS のどの市かを読む（「山口県宇部市…」→「宇部市」。見つからなければ fallback）"""
+    text = str(address or "")
+    return next((a for a in AREAS if a in text), fallback)
 
 
 # ---------- 保存の場所 ----------
@@ -711,7 +755,7 @@ def geocode(name):
         "https://nominatim.openstreetmap.org/search",
         params={"q": name, "format": "jsonv2", "addressdetails": 1, "limit": 10,
                 "countrycodes": "jp", "accept-language": "ja",
-                "viewbox": "131.2,34.6,131.85,33.95", "bounded": 1},  # 山口市まわりに限定
+                "viewbox": "130.7,34.85,132.6,33.7", "bounded": 1},  # 山口県ぜんたいに限定（左,上,右,下）
         headers=UA, timeout=8)
     r.raise_for_status()
     for it in r.json():
@@ -732,12 +776,12 @@ def geocode(name):
             lon, lat = it["geometry"]["coordinates"]
             if not title or title == "山口県" or re.match(r"山口県[^市町村郡]*[市町村郡]", title):
                 continue  # 「山口県山口市…」のような住所そのものは、場所の名前ではない
-            if not (33.95 <= lat <= 34.6 and 131.2 <= lon <= 131.85):
+            if not (33.7 <= lat <= 34.85 and 130.7 <= lon <= 132.6):
                 continue
             if any(meters(lat, lon, f["lat"], f["lon"]) < 150 for f in found):
                 continue  # OSM にも出ている同じ場所
             found.append(dict(name=title, kind="", lat=float(lat), lon=float(lon), zip="",
-                              city=list(AREAS)[0], town=""))
+                              city=DEFAULT_AREA, town=""))
     except Exception:
         pass
     result = []
@@ -750,7 +794,7 @@ def geocode(name):
         if city not in AREAS:
             continue
         addr = town_address(city, town, f["zip"])
-        result.append(dict(name=f["name"], address=addr, lat=f["lat"], lon=f["lon"],
+        result.append(dict(name=f["name"], address=addr, lat=f["lat"], lon=f["lon"], city=city,
                            label=f"{f['name']}（{f['kind'] + '・' if f['kind'] else ''}{addr}）"))
     return result[:6]
 
@@ -818,7 +862,7 @@ def relocate(spot, text):
             note = f"「{hit['title']}」の位置にピンを置き直しました。"
         else:
             note = f"「{hit['title']}」あたりにピンを置き直しました（番地までは特定できませんでした）。"
-    if not (33.5 <= lat <= 34.9 and 130.7 <= lon <= 132.2):
+    if not (33.5 <= lat <= 34.9 and 130.7 <= lon <= 132.6):
         return False, "山口県の外か、緯度と経度が逆になっているようです。もう一度確かめてください。"
     if m:  # 緯度・経度で動かしたときは、住所もそこの町名に合わせる
         try:
@@ -828,7 +872,8 @@ def relocate(spot, text):
                 note += f"住所も「{addr}」に直しました（番地は、必要なら編集で書き足してください）。"
         except Exception:
             pass
-    spot.update(lat=lat, lon=lon, address=addr or (spot["address"] if m else text.strip()))
+    new_addr = addr or (spot["address"] if m else text.strip())
+    spot.update(lat=lat, lon=lon, address=new_addr, area=area_of(new_addr, spot["area"]))  # 別の市に直したら、市も合わせる
     try:
         update_spot(spot)
     except StoreError as e:
@@ -838,7 +883,7 @@ def relocate(spot, text):
 
 
 def hash_code(code, salt=None):
-    # 合言葉そのものは保存せず、投稿ごとのランダムな値(salt)を混ぜた「ハッシュ」だけを保存する
+    # パスワードそのものは保存せず、投稿ごとのランダムな値(salt)を混ぜた「ハッシュ」だけを保存する
     salt = salt or secrets.token_hex(8)
     h = hashlib.pbkdf2_hmac("sha256", code.encode(), bytes.fromhex(salt), 10_000).hex()
     return f"{salt}${h}"
@@ -881,7 +926,7 @@ if REMOTE or "spots" not in S:  # 公開時は、画面を開くたびに読み�
 S.setdefault("favs", set())
 for k, v in dict(page="home", area="すべて", cat="すべて", tr="すべて", sort="popular", q="", post_n=0, flash="",
                   detail_id=None, back="home", saved={}, unlocked=set(), fails=0, menu=False,
-                  rank_tab="すべて", shared_ids=[]).items():
+                  rank_tab="すべて", shared_ids=[], fav_tab="list", menu_area=False).items():
     S.setdefault(k, v)
 if "booted" not in S:  # 開いた直後の1回だけ
     S.booted = True
@@ -908,7 +953,7 @@ def saves_of(spot):
 
 
 def transports_of(spot):
-    """そのスポットの交通手段（車・電車・バス・徒歩）を、決まった順の一覧で返す。CSVの「車,徒歩」のような文字から読む"""
+    """そのスポットの交通手段（車・電車・バス・自転車・徒歩）を、決まった順の一覧で返す。CSVの「車,徒歩」のような文字から読む"""
     have = {t.strip() for t in str(spot.get("transport", "")).split(",")}
     return [t for t in TRANSPORTS if t in have]
 
@@ -925,15 +970,24 @@ def ranking(spots, cat="すべて", n=RANK_N):
 # ---------- 動き ----------
 def go(page, area="すべて", cat="すべて", sort="popular", tr="すべて"):
     S.update(page=page, area=area, cat=cat, tr=tr, sort=sort, menu=False,  # ページを移るときはメニューも閉じる
-             scroll_top=True)  # 前のページの下のほうを見ていても、新しいページは一番上から見せる
+             menu_area=False, fav_tab="list", scroll_top=True)  # 前のページの下のほうを見ていても、新しいページは一番上から見せる
 
 
 def toggle_menu():
     S.menu = not S.menu
+    S.menu_area = False  # 開くたびに、Area は閉じた状態から
 
 
 def close_menu():
     S.menu = False
+
+
+def toggle_menu_area():  # メニューの Area（市の一覧）を開く・閉じる
+    S.menu_area = not S.menu_area
+
+
+def set_fav_tab(tab):  # お気に入りのページの Favorites ／ Share の切り替え
+    S.fav_tab = tab
 
 
 def open_detail(spot_id):
@@ -948,14 +1002,14 @@ def back():
 
 
 def try_unlock(spot, code):
-    """合言葉が合えば編集できる状態にして ""、だめならメッセージを返す"""
+    """パスワードが合えば編集できる状態にして ""、だめならメッセージを返す"""
     if S.fails >= MAX_FAILS:
-        return "合言葉を何度も間違えました。いったんブラウザを閉じて、もう一度開いてください。"
+        return "パスワードを何度も間違えました。いったんブラウザを閉じて、もう一度開いてください。"
     if code_ok(code, spot["edit_hash"]):
         S.unlocked.add(spot["id"])
         return ""
     S.fails += 1
-    return "合言葉が違います。"
+    return "パスワードが違います。"
 
 
 def toggle_fav(spot_id):
@@ -979,9 +1033,10 @@ def add_all_favs(ids):
 
 # ---------- サイトのアドレスとQRコード ----------
 def site_url():
-    """このサイトのアドレス。Shareページで書きかえた値 → Secrets の site_url → 今開いているアドレス、の順に使う"""
-    if S.get("site_override"):
-        return S.site_override
+    """このサイトのアドレス。お気に入りの Share で書きかえた値 → Secrets の site_url → 今開いているアドレス、の順に使う"""
+    typed = str(S.get("site_in") or "").strip().rstrip("/")
+    if typed.startswith("http"):
+        return typed
     try:
         s = str(st.secrets["site_url"]).strip().rstrip("/")
         if s.startswith("http"):
@@ -1040,7 +1095,7 @@ def esc(text):
 def maps_url(name, address=""):
     # Googleマップをキーワード検索で開くだけのリンク（キーも料金も不要）
     place = re.sub(r"〒[\d-]+\s*", "", address)
-    return "https://www.google.com/maps/search/?api=1&query=" + quote(f"{name} {place}".strip() if place else f"{name} 山口市")
+    return "https://www.google.com/maps/search/?api=1&query=" + quote(f"{name} {place}".strip() if place else f"{name} 山口県")
 
 
 def card_html(s, badge=""):
@@ -1108,6 +1163,27 @@ def set_rank_tab(tab):
     S.rank_tab = tab
 
 
+def rank_head():
+    """左に「Ranking」の見出し、右に「すべて／カテゴリ」の切り替え。切り替えの中身は日本語"""
+    with card_box("rankhead"):
+        for col, t in zip(st.columns(len(RANK_TABS) + 1), [None, *RANK_TABS]):
+            if t is None:
+                col.markdown('<div class="sec-en">Ranking</div>', unsafe_allow_html=True)
+            else:
+                on = S.rank_tab == t
+                col.button(t, key=f"rt-on-{t}" if on else f"rt-{t}", on_click=set_rank_tab, args=(t,))
+
+
+MAP_LABEL_M = 120  # 地図の名前の大きさ（メートル）。大きくすると、あまり拡大しなくても名前が読めます
+MAP_CHARS = "".join(chr(c) for c in range(32, 127))
+
+
+def map_zoom(df):
+    """ピンが全部入る拡大の目安（市がちがう投稿が混ざっても、地図の外に出ないように）"""
+    span = max(df["lat"].max() - df["lat"].min(), (df["lon"].max() - df["lon"].min()) * 0.83, 0.02)
+    return max(8.2, min(11.5, math.log2(500 / span)))
+
+
 def show_map(spots, key):
     df = pd.DataFrame(spots)
     if df.empty:
@@ -1122,9 +1198,18 @@ def show_map(spots, key):
         get_fill_color=PIN, get_radius=60, radius_min_pixels=9,
         stroked=True, get_line_color=[255, 255, 255], line_width_min_pixels=2,
         pickable=True, auto_highlight=True)
+    # 名前：大きさを「メートル」で決めてあるので、地図を拡大すると文字も大きくなって読める（引くと小さくなって消える）
+    # ※ pydeck は、ふつうの文字を「計算式」と見なす。そのままの文字として渡したいものは、"…" で囲む（中の " は使えない）
+    names = "".join(sorted(set(MAP_CHARS + "".join(df["name"].astype(str))) - {'"'}))  # 名前に使う文字を全部登録（日本語用）
+    labels = pdk.Layer(
+        "TextLayer", id="names", data=df, get_position="[lon, lat]", get_text="name",
+        get_size=MAP_LABEL_M, size_units='"meters"', size_min_pixels=0, size_max_pixels=18,
+        get_color=[34, 58, 45, 255], get_text_anchor='"middle"', get_alignment_baseline='"top"',
+        get_pixel_offset=[0, 14], font_weight=600, pickable=False,
+        font_family='"Noto Sans JP, Hiragino Sans, Yu Gothic, sans-serif"', character_set=f'"{names}"')
     deck = pdk.Deck(
-        layers=[layer], map_style=None, tooltip={"text": "{name}"},
-        initial_view_state=pdk.ViewState(latitude=df["lat"].mean(), longitude=df["lon"].mean(), zoom=11.5))
+        layers=[layer, labels], map_style=None, tooltip={"text": "{name}"},
+        initial_view_state=pdk.ViewState(latitude=df["lat"].mean(), longitude=df["lon"].mean(), zoom=map_zoom(df)))
     try:
         ev = st.pydeck_chart(deck, on_select="rerun", selection_mode="single-object", key=key, height=420)
     except TypeError:  # 古いStreamlitでは、ピンを押せない地図になる
@@ -1144,7 +1229,7 @@ def idx_of(options, value):
 
 
 def transport_input(key, current=()):
-    """交通手段（車・電車・バス・徒歩）を、チェックで選ぶ（複数OK）。選んだものを「車,徒歩」のような文字にして返す"""
+    """交通手段（車・電車・バス・自転車・徒歩）を、チェックで選ぶ（複数OK）。選んだものを「車,徒歩」のような文字にして返す"""
     st.caption("交通手段（行き方。あてはまるものをすべて選んでください）")
     picked = [t for t, col in zip(TRANSPORTS, st.columns(len(TRANSPORTS)))
               if col.checkbox(t, value=t in current, key=f"{key}-{t}")]
@@ -1153,13 +1238,13 @@ def transport_input(key, current=()):
 
 def owner_panel(spot):
     sid = spot["id"]
-    if not spot["edit_hash"]:  # 合言葉のない古い投稿：最初に決めた人が持ち主になる
+    if not spot["edit_hash"]:  # パスワードのない古い投稿：最初に決めた人が持ち主になる
         with st.expander("✏️ 投稿者の方へ（編集・削除）"):
-            st.caption("この投稿には、まだ合言葉がありません。投稿した本人なら、合言葉を決めると編集・削除できます。")
-            code = st.text_input(f"新しい合言葉（{MIN_CODE}文字以上）", type="password", key=f"claim-{sid}")
-            if st.button("この投稿の合言葉を決める", key=f"claimbtn-{sid}"):
+            st.caption("この投稿には、まだパスワードがありません。投稿した本人なら、パスワードを決めると編集・削除できます。")
+            code = st.text_input(f"新しいパスワード（{MIN_CODE}文字以上）", type="password", key=f"claim-{sid}")
+            if st.button("この投稿のパスワードを決める", key=f"claimbtn-{sid}"):
                 if len(code) < MIN_CODE:
-                    st.warning(f"合言葉は{MIN_CODE}文字以上にしてください。")
+                    st.warning(f"パスワードは{MIN_CODE}文字以上にしてください。")
                 else:
                     spot["edit_hash"] = hash_code(code)
                     try:
@@ -1169,12 +1254,12 @@ def owner_panel(spot):
                         st.error(STORE_FAIL)
                     else:
                         S.unlocked.add(sid)
-                        S.flash = "合言葉を決めました。これで編集・削除できます。"
+                        S.flash = "パスワードを決めました。これで編集・削除できます。"
                         st.rerun()
         return
     if sid not in S.unlocked:
         with st.expander("✏️ 投稿者の方はこちら（編集・削除）"):
-            code = st.text_input("合言葉", type="password", key=f"unlock-{sid}")
+            code = st.text_input("パスワード", type="password", key=f"unlock-{sid}")
             if st.button("編集できるようにする", key=f"unlockbtn-{sid}"):
                 msg = try_unlock(spot, code)
                 if msg:
@@ -1228,7 +1313,8 @@ def owner_panel(spot):
                         if hit and hit["exact"]:
                             spot.update(lat=hit["lat"], lon=hit["lon"])
                             moved = True
-                    spot.update(name=name.strip(), address=address.strip(), category=cat, budget=int(budget),
+                    spot.update(name=name.strip(), address=address.strip(), area=area_of(address, spot["area"]),
+                                category=cat, budget=int(budget),
                                 transport=transport, review=review, photo=",".join(keep + added),
                                 age="" if age == "回答しない" else age,
                                 gender="" if gender == "回答しない" else gender)
@@ -1297,17 +1383,17 @@ if S.menu:
     with card_box("drawer"):
         st.button("Close menu", key="menu-close", on_click=close_menu)  # ×
         if AREAS:
-            st.markdown('<div class="mgroup">Area</div>', unsafe_allow_html=True)
-            for a in AREAS:
-                st.button(AREA_EN.get(a, a), key=f"menu-sub-{a}", on_click=go, args=("browse",), kwargs={"area": a})
+            st.button("Area -" if S.menu_area else "Area +", key="menu-area", on_click=toggle_menu_area)  # 押すと13市が開く
+            if S.menu_area:
+                for a in AREAS:
+                    st.button(AREA_EN.get(a, a), key=f"menu-sub-{a}", on_click=go, args=("browse",), kwargs={"area": a})
         st.markdown('<div class="mgroup">Category</div>', unsafe_allow_html=True)
         for c in CATS:
             st.button(CAT_EN.get(c, c), key=f"menu-sub-{c}", on_click=go, args=("browse",), kwargs={"cat": c})
         st.markdown('<div class="mgroup"></div>', unsafe_allow_html=True)
-        st.button("Ranking", key="menu-rank", on_click=go, args=("home",))  # ランキングはホームにある
-        st.button("New", key="menu-new", on_click=go, args=("new",))
+        st.button("Ranking", key="menu-rank", on_click=go, args=("ranking",))  # ランキングだけのページ
+        st.button("New", key="menu-new", on_click=go, args=("new",))  # 新着だけのページ
         st.button("My posts", key="menu-mine", on_click=go, args=("mine",))
-        st.button("Share", key="menu-share", on_click=go, args=("share",))  # 投稿用のQRコードとリンク
 
 # ---------- 上のバー ----------
 with card_box("brand"):  # サイト名（押すとホームへ）
@@ -1339,15 +1425,8 @@ if page == "home":
             else:
                 col.button(TRANSPORT_EN.get(t, t), key=f"tr-{t}", on_click=go, args=("browse",), kwargs={"tr": t})
     show_map(S.spots, "map-home")
-    # ランキング：左に見出し、右に「すべて／カテゴリ」の切り替え。その下に、横にスライドする10位まで
-    with card_box("rankhead"):
-        for col, t in zip(st.columns(len(RANK_TABS) + 1), [None, *RANK_TABS]):
-            if t is None:
-                col.markdown('<div class="sec-en">Ranking</div>', unsafe_allow_html=True)
-            else:
-                on = S.rank_tab == t
-                col.button("All" if t == "すべて" else CAT_EN.get(t, t), key=f"rt-on-{t}" if on else f"rt-{t}",
-                           on_click=set_rank_tab, args=(t,))
+    # ランキング：左に見出し、右に「すべて／カテゴリ」の切り替え（日本語）。その下に、横にスライドする10位まで
+    rank_head()
     slide_cards(ranking(S.spots, S.rank_tab), f"rk-{S.rank_tab}")
     # New：新しい順に数枚だけ見せて、「View more」で New のページ（全部）へ
     title_en("New")
@@ -1355,7 +1434,11 @@ if page == "home":
     with card_box("new-more"):
         st.button("View more", key="new-more-btn", on_click=go, args=("new",))
 
-elif page == "new":
+elif page == "ranking":  # メニューの Ranking：ランキングだけを出す
+    rank_head()
+    cards(ranking(S.spots, S.rank_tab), f"rank-{S.rank_tab}", badge="rank")
+
+elif page == "new":  # メニューの New：新着だけを出す
     title_en("NEW")
     cards(sorted(S.spots, key=lambda s: s["id"], reverse=True), "newall")
 
@@ -1385,25 +1468,31 @@ elif page == "search":
 elif page == "favs":
     section("FAVORITES", "お気に入り")
     rows = [s for s in S.spots if s["id"] in S.favs]
-    if rows:
-        show_map(rows, "map-favs")
-        cards(rows, "fav")
-        st.divider()
-        section("SHARE THIS LIST", "お気に入りリストを、友だちに送る")
-        url = list_url(S.favs)
-        st.caption("このリンクを開いた人に、あなたのお気に入りが一覧で見えます。リンクに入るのはスポットの番号だけで、"
-                   "あなたの名前などは入りません。")
-        line = "https://line.me/R/msg/text/?" + quote(f"やまぐちオススメマップで、行きたい場所を集めました。\n{url}")
-        try:
-            st.link_button("LINEで送る", line)
-        except AttributeError:  # 古いStreamlitでは、ふつうのリンクにする
-            st.markdown(f"[LINEで送る]({line})")
-        if is_local_url(url):
-            st.caption("※ いまは自分のパソコンの中のアドレスです。サイトを公開したあとに作ったリンクを、友だちに送ってください。")
-        qr_box(url, "favorites")
-        st.caption("お気に入りは、この端末（このブラウザ）にも残ります。ほかの端末でも見たいときは、このリンクを開いてください。")
-    else:
+    if not rows:
         st.info("まだ保存したスポットがありません。気になる場所の「♡ 保存」を押してみてください。")
+    else:
+        with card_box("favtabs"):  # 一覧 ／ Share（友だちに送る）の切り替え
+            for col, (t, label) in zip(st.columns(2), [("list", "Favorites"), ("share", "Share")]):
+                col.button(label, key=f"ft-on-{t}" if S.fav_tab == t else f"ft-{t}", on_click=set_fav_tab, args=(t,))
+        if S.fav_tab == "share":
+            st.markdown("**お気に入りリストを、友だちに送る**")
+            url = list_url(S.favs)
+            st.caption("このリンクを開いた人に、あなたのお気に入りが一覧で見えます。リンクに入るのはスポットの番号だけで、"
+                       "あなたの名前などは入りません。")
+            line = "https://line.me/R/msg/text/?" + quote(f"やまぐちオススメマップで、行きたい場所を集めました。\n{url}")
+            try:
+                st.link_button("LINEで送る", line)
+            except AttributeError:  # 古いStreamlitでは、ふつうのリンクにする
+                st.markdown(f"[LINEで送る]({line})")
+            if is_local_url(url):
+                st.warning("いまは自分のパソコンの中のアドレスです。サイトを公開したあとに作ったリンクを、友だちに送ってください。")
+            qr_box(url, "favorites")
+            st.caption("お気に入りは、この端末（このブラウザ）にも残ります。ほかの端末でも見たいときは、このリンクを開いてください。")
+            with st.expander("リンクのはじめの部分が、サイトのアドレスとちがうとき"):
+                st.text_input("このサイトのURL（公開したURLに書きかえてください）", value=site_url(), key="site_in")
+        else:
+            show_map(rows, "map-favs")
+            cards(rows, "fav")
 
 elif page == "shared":
     section("SHARED LIST", "友だちが送ってくれたお気に入り")
@@ -1418,26 +1507,6 @@ elif page == "shared":
     else:
         st.info("共有されたスポットが見つかりませんでした。投稿が消えたか、リンクが途中で切れているかもしれません。")
         st.button("ホームへ", key="shared-home", on_click=go, args=("home",))
-
-elif page == "share":
-    section("SHARE", "QRコードとリンク")
-    st.caption("ポスターやチラシ、SNSのプロフィールにQRコードを貼ると、読み取った人がすぐにクチコミを書けます。")
-    typed = st.text_input("このサイトのURL（公開したURLに書きかえてください）", value=site_url(), key="site_in")
-    typed = typed.strip().rstrip("/")
-    S.site_override = typed if typed.startswith("http") else ""
-    base = site_url()
-    if is_local_url(base):
-        st.warning("いまは自分のパソコンの中のアドレスです。このままのQRコードは、スマホでは開けません。"
-                   "サイトを公開して、公開されたURL（https://〜）を上の欄に入れると、使えるQRコードになります。")
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown("**クチコミを書くQR**")
-        st.caption("読み取ると、すぐ投稿画面が開きます。")
-        qr_box(f"{base}/?p=post", "post-qr")
-    with c2:
-        st.markdown("**サイトのQR**")
-        st.caption("読み取ると、ホームが開きます。")
-        qr_box(base, "site-qr")
 
 elif page == "detail":
     spot = next((x for x in S.spots if x["id"] == S.detail_id), None)
@@ -1481,11 +1550,11 @@ elif page == "detail":
 
 elif page == "mine":
     section("MY POSTS", "自分の投稿")
-    st.caption("投稿するときに決めた合言葉を入れて Enter を押してください。名前やログインは使いません。")
-    code = st.text_input("合言葉", type="password", key="mine_code")
+    st.caption("投稿するときに決めたパスワードを入れて Enter を押してください。名前やログインは使いません。")
+    code = st.text_input("パスワード", type="password", key="mine_code")
     if code:
         if S.fails >= MAX_FAILS:
-            st.warning("合言葉を何度も間違えました。いったんブラウザを閉じて、もう一度開いてください。")
+            st.warning("パスワードを何度も間違えました。いったんブラウザを閉じて、もう一度開いてください。")
         else:
             mine = [x for x in S.spots if code_ok(code, x["edit_hash"])]
             if mine:
@@ -1494,7 +1563,7 @@ elif page == "mine":
                 cards(mine, "mine")
             else:
                 S.fails += 1
-                st.warning("この合言葉の投稿は見つかりませんでした。")
+                st.warning("このパスワードの投稿は見つかりませんでした。")
 
 elif page == "post":
     section("WRITE A REVIEW", "クチコミをする")
@@ -1529,9 +1598,10 @@ elif page == "post":
         age = c1.selectbox("あなたの年代（任意）", AGES, key=f"p_age{n}")
         gender = c2.selectbox("性別（任意）", GENDERS, key=f"p_gender{n}")
         st.caption("名前は聞きません。年代と性別だけが、投稿の下に表示されます。　住所の自動入力：© OpenStreetMap contributors　位置の検索：国土地理院")
-        code = st.text_input(f"編集用の合言葉（{MIN_CODE}文字以上）", type="password", key=f"p_code{n}")
+        code = st.text_input(f"編集用のパスワード（{MIN_CODE}文字以上）", type="password", key=f"p_code{n}")
         code2 = st.text_input("もう一度入れてください", type="password", key=f"p_code2{n}")
-        st.caption("あとで自分の投稿を見直したり、直したり消したりするときに使います。忘れると編集できないので、メモしてください。")
+        st.caption("あとで自分の投稿を見直したり、直したり消したりするときに使います。忘れると編集できないので、メモしてください。"
+                   "ほかのサービスで使っているパスワードは、使わないでください。")
         sent = st.form_submit_button("投稿する")
     if sent:
         if len(up) > MAX_PHOTOS:
@@ -1539,16 +1609,17 @@ elif page == "post":
         elif not (name and review.strip()):
             st.warning("スポット名とクチコミを入力してください。")
         elif not transport:
-            st.warning("交通手段（車・電車・バス・徒歩）を1つ以上選んでください。")
+            st.warning("交通手段（車・電車・バス・自転車・徒歩）を1つ以上選んでください。")
         elif len(code) < MIN_CODE or code != code2:
-            st.warning(f"合言葉は{MIN_CODE}文字以上で、同じものを2回入れてください。")
+            st.warning(f"パスワードは{MIN_CODE}文字以上で、同じものを2回入れてください。")
         else:
             addr = address.strip()
             placed, warn, added = bool(pick), "", []
             try:
                 added = save_photos(up)
                 spot = make_spot(  # 番号(id)は、保存するときに決まる
-                    0, name, list(AREAS)[0], cat, int(budget), transport, review, addr, ",".join(added),
+                    0, name, area_of(addr, pick["city"] if pick else DEFAULT_AREA), cat, int(budget), transport,
+                    review, addr, ",".join(added),
                     "" if age == "回答しない" else age, "" if gender == "回答しない" else gender, hash_code(code))
                 if pick:  # えらんだ場所のピンを置く
                     spot.update(lat=pick["lat"], lon=pick["lon"])
@@ -1573,8 +1644,8 @@ elif page == "post":
                 S.unlocked.add(spot["id"])
                 S.flash = (("投稿しました。みんなが見られる New に表示されます。" if REMOTE
                             else "投稿しました。Newに表示され、spots.csv にも保存されました。")
-                           + "あとから「自分の投稿」で、合言葉を入れると確認・編集できます。" + warn
-                           + ("" if placed else "ピンの位置は山口市のあたりに仮置きしました。詳細ページの「ピンの位置を直す」で直せます。"))
+                           + "あとから「自分の投稿」で、パスワードを入れると確認・編集できます。" + warn
+                           + ("" if placed else f"ピンの位置は{spot['area']}のあたりに仮置きしました。詳細ページの「ピンの位置を直す」で直せます。"))
                 S.post_n += 1  # 入力欄を空にする
                 st.rerun()
 
