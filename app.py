@@ -1180,12 +1180,18 @@ def rank_head():
                 col.button(t, key=f"rt-on-{t}" if on else f"rt-{t}", on_click=set_rank_tab, args=(t,))
 
 
-# 地図の下地：国土地理院の「淡色地図」（市・町・駅・道路などの名前が日本語で出る）。
-# 地図が白いまま出ないときは、この行を MAP_STYLE = None にすると、前の地図（名前は英語）にもどります
-MAP_STYLE = "https://gsi-cyberjapan.github.io/gsivectortile-mapbox-gl-js/pale.json"
-MAP_CREDIT = "地図：国土地理院（地理院地図 Vector・淡色地図）"  # 利用のきまりで、出典を書くことになっている
+# 地図の下地：もとの地図（Carto の明るい地図）から、英語の地名の文字だけを抜いたもの。
+# 市の名前は、下の PLACES で日本語を重ねて出している。地図が白いまま出ないときは、MAP_STYLE = None にすると、
+# まったくの元の地図（地名は英語）にもどる
+MAP_STYLE = "https://basemaps.cartocdn.com/gl/positron-nolabels-gl-style/style.json"
+PLACES = pd.DataFrame([{"name": a, "lat": la, "lon": lo} for a, (la, lo) in AREAS.items()])  # 地図に書く市の名前（日本語）
 MAP_LABEL_M = 120  # 地図の名前の大きさ（メートル）。大きくすると、あまり拡大しなくても名前が読めます
 MAP_CHARS = "".join(chr(c) for c in range(32, 127))
+
+
+def literal_chars(texts):
+    """TextLayer に登録する文字（日本語を出すのに必要）を、pydeck 用に "…" で囲んで返す"""
+    return '"' + "".join(sorted(set(MAP_CHARS + "".join(texts.astype(str))) - {'"'})) + '"'
 
 
 def map_zoom(df):
@@ -1226,15 +1232,19 @@ def show_map(spots, key):
         pickable=True, auto_highlight=True)
     # 名前：大きさを「メートル」で決めてあるので、地図を拡大すると文字も大きくなって読める（引くと小さくなって消える）
     # ※ pydeck は、ふつうの文字を「計算式」と見なす。そのままの文字として渡したいものは、"…" で囲む（中の " は使えない）
-    names = "".join(sorted(set(MAP_CHARS + "".join(df["name"].astype(str))) - {'"'}))  # 名前に使う文字を全部登録（日本語用）
+    cities = pdk.Layer(  # 市の名前（日本語）。拡大・縮小しても同じ大きさ
+        "TextLayer", id="cities", data=PLACES, get_position="[lon, lat]", get_text="name", get_size=13,
+        get_color=[88, 104, 95, 255], get_text_anchor='"middle"', get_alignment_baseline='"center"',
+        font_weight=500, pickable=False, font_family='"Noto Sans JP, Hiragino Sans, Yu Gothic, sans-serif"',
+        character_set=literal_chars(PLACES["name"]))
     labels = pdk.Layer(
         "TextLayer", id="names", data=df, get_position="[lon, lat]", get_text="name",
         get_size=MAP_LABEL_M, size_units='"meters"', size_min_pixels=0, size_max_pixels=18,
         get_color=[34, 58, 45, 255], get_text_anchor='"middle"', get_alignment_baseline='"top"',
         get_pixel_offset=[0, 14], font_weight=600, pickable=False,
-        font_family='"Noto Sans JP, Hiragino Sans, Yu Gothic, sans-serif"', character_set=f'"{names}"')
+        font_family='"Noto Sans JP, Hiragino Sans, Yu Gothic, sans-serif"', character_set=literal_chars(df["name"]))
     deck = pdk.Deck(
-        layers=[layer, labels], map_style=MAP_STYLE,
+        layers=[layer, cities, labels], map_style=MAP_STYLE,
         tooltip={"html": "{tip}", "style": {"backgroundColor": "transparent", "color": INK, "padding": "0",
                                             "fontFamily": SANS.replace("'", "")}},
         initial_view_state=pdk.ViewState(latitude=df["lat"].mean(), longitude=df["lon"].mean(), zoom=map_zoom(df)))
@@ -1242,11 +1252,7 @@ def show_map(spots, key):
         ev = st.pydeck_chart(deck, on_select="rerun", selection_mode="single-object", key=key, height=420)
     except TypeError:  # 古いStreamlitでは、ピンを押せない地図になる
         st.pydeck_chart(deck)
-        if MAP_STYLE:
-            st.caption(MAP_CREDIT)
         return
-    if MAP_STYLE:
-        st.caption(MAP_CREDIT)
     try:
         picked = ev.selection.objects.get("spots", [])
     except (AttributeError, KeyError):
