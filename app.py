@@ -160,6 +160,19 @@ div[data-baseweb="select"] > div:focus-within {{ border-color:{DARK} !important;
 [class*="st-key-slide-"] [data-testid="stColumn"], [class*="st-key-slide-"] [data-testid="column"] {{
     flex:0 0 clamp(210px, 23vw, 290px) !important; width:auto !important; min-width:0 !important;
     scroll-snap-align:start; }}
+/* 地図のピンにマウスを当てたときの、浮き上がる口コミカード（deck.gl の吹き出しの中に入る） */
+.ptip {{ width:236px; background:#fff; border:1px solid {LINE}; box-shadow:0 14px 30px rgba(34,58,45,.26), 0 2px 6px rgba(34,58,45,.12);
+    color:{INK}; font-family:{SANS}; letter-spacing:.04em; line-height:1.55; text-align:left; overflow:hidden;
+    animation:ptipUp .2s ease-out; }}
+@keyframes ptipUp {{ from {{ opacity:0; transform:translateY(10px) scale(.97); }} to {{ opacity:1; transform:none; }} }}
+.ptip img {{ display:block; width:100%; aspect-ratio:4/3; object-fit:cover; background:{TINT}; }}
+.ptip-b {{ padding:.65rem .8rem .75rem; }}
+.ptip-t {{ color:{ACCENT}; font-size:.78rem; letter-spacing:.1em; }}
+.ptip-n {{ font-family:{SERIF}; font-size:1.12rem; font-weight:600; color:{DARK}; margin:.1rem 0 .15rem; line-height:1.35; }}
+.ptip-p {{ font-size:.86rem; color:{DARK}; }}
+.ptip-p span {{ margin-left:.8rem; color:{MUTED}; font-size:.8rem; }}
+.ptip-r {{ margin:.4rem 0 .45rem; font-size:.84rem; color:#3a4a41; white-space:normal; word-break:break-all; }}
+.ptip-g {{ border-top:1px solid {LINE}; padding-top:.4rem; color:{ACCENT}; font-size:.76rem; letter-spacing:.08em; }}
 /* お気に入りのページの切り替え（Favorites ／ Share）。細い下線で、いまの方がわかる */
 .st-key-favtabs {{ margin:.2rem 0 1.6rem; }}
 .st-key-favtabs [data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap !important; justify-content:center;
@@ -370,17 +383,10 @@ AREAS = {  # 山口県の13市（市役所のあたりの緯度・経度）。�
 DEFAULT_AREA = "山口市"  # 場所がわからないときに使う市
 CATS = ["食", "カフェ", "自然", "遊び", "歴史・アート", "その他"]
 ICONS = {"食": "🍽️", "カフェ": "☕", "自然": "🌿", "遊び": "🎡", "歴史・アート": "🏛️", "その他": "✨"}
-CAT_EN = {"食": "Food", "カフェ": "Cafe", "自然": "Nature", "遊び": "Play",
-          "歴史・アート": "Culture", "その他": "Other"}  # メニューの英語名（ホームのランキングの切り替えは、日本語のまま出します）
 # カテゴリ名を変えたときの引き継ぎ。古い spots.csv のカテゴリは、下の名前として読む（ここにも無い名前は「その他」になる）
 OLD_CATS = {"グルメ": "食", "海": "自然", "温泉": "その他"}
 # 状況タグ：交通手段（行き方）。投稿するときに選び、ホームのタグから絞り込める。増やすときは両方に足す
 TRANSPORTS = ["車", "電車", "バス", "自転車", "徒歩"]
-TRANSPORT_EN = {"車": "Car", "電車": "Train", "バス": "Bus", "自転車": "Bike", "徒歩": "Walk"}
-AREA_EN = {"山口市": "Yamaguchi City", "下関市": "Shimonoseki City", "宇部市": "Ube City", "萩市": "Hagi City",
-           "防府市": "Hofu City", "下松市": "Kudamatsu City", "岩国市": "Iwakuni City", "光市": "Hikari City",
-           "長門市": "Nagato City", "柳井市": "Yanai City", "美祢市": "Mine City", "周南市": "Shunan City",
-           "山陽小野田市": "Sanyo-Onoda City"}  # 場所を増やしたら、ここに英語名も足す（なくても日本語のまま出ます）
 RANK_N = 10                       # ホームのランキングに出す件数（横にスライドします）
 RANK_TABS = ["すべて", *CATS]      # ランキングの切り替え（すべて ＋ カテゴリごと）
 AGES = ["回答しない", "10代", "20代", "30代", "40代", "50代以上"]
@@ -1174,6 +1180,10 @@ def rank_head():
                 col.button(t, key=f"rt-on-{t}" if on else f"rt-{t}", on_click=set_rank_tab, args=(t,))
 
 
+# 地図の下地：国土地理院の「淡色地図」（市・町・駅・道路などの名前が日本語で出る）。
+# 地図が白いまま出ないときは、この行を MAP_STYLE = None にすると、前の地図（名前は英語）にもどります
+MAP_STYLE = "https://gsi-cyberjapan.github.io/gsivectortile-mapbox-gl-js/pale.json"
+MAP_CREDIT = "地図：国土地理院（地理院地図 Vector・淡色地図）"  # 利用のきまりで、出典を書くことになっている
 MAP_LABEL_M = 120  # 地図の名前の大きさ（メートル）。大きくすると、あまり拡大しなくても名前が読めます
 MAP_CHARS = "".join(chr(c) for c in range(32, 127))
 
@@ -1184,11 +1194,27 @@ def map_zoom(df):
     return max(8.2, min(11.5, math.log2(500 / span)))
 
 
+def tip_html(s):
+    """ピンにマウスを当てたときに浮き上がる、口コミのカード。※ 投稿者が書いた文字は、必ず esc() で無害にしてから入れる"""
+    names = photo_names(s)
+    img = f'<img src="{html.escape(photo_url(names[0]), quote=True)}" alt="">' if names and REMOTE else ""  # 公開時だけ写真つき
+    review = str(s["review"]).replace("\n", " ")
+    review = review[:52] + ("…" if len(review) > 52 else "")
+    return (f'<div class="ptip">{img}<div class="ptip-b">'
+            f'<div class="ptip-t">{esc(s["area"])}　{esc(s["category"])}</div>'
+            f'<div class="ptip-n">{esc(s["name"])}</div>'
+            f'<div class="ptip-p">¥{int(s["budget"] or 0):,}<span>♥ {saves_of(s)}</span></div>'
+            f'<div class="ptip-r">{esc(review)}</div>'
+            '<div class="ptip-g">ピンを押すと、くわしく見られます →</div></div></div>')
+
+
 def show_map(spots, key):
     df = pd.DataFrame(spots)
     if df.empty:
         return
-    df = df[["id", "name", "lat", "lon"]].copy()
+    tips = {s["id"]: tip_html(s) for s in spots}
+    df["tip"] = df["id"].map(tips)
+    df = df[["id", "name", "lat", "lon", "tip"]].copy()
     df[["lat", "lon"]] = df[["lat", "lon"]].apply(pd.to_numeric, errors="coerce")
     df = df.dropna(subset=["lat", "lon"])
     if df.empty:
@@ -1208,13 +1234,19 @@ def show_map(spots, key):
         get_pixel_offset=[0, 14], font_weight=600, pickable=False,
         font_family='"Noto Sans JP, Hiragino Sans, Yu Gothic, sans-serif"', character_set=f'"{names}"')
     deck = pdk.Deck(
-        layers=[layer, labels], map_style=None, tooltip={"text": "{name}"},
+        layers=[layer, labels], map_style=MAP_STYLE,
+        tooltip={"html": "{tip}", "style": {"backgroundColor": "transparent", "color": INK, "padding": "0",
+                                            "fontFamily": SANS.replace("'", "")}},
         initial_view_state=pdk.ViewState(latitude=df["lat"].mean(), longitude=df["lon"].mean(), zoom=map_zoom(df)))
     try:
         ev = st.pydeck_chart(deck, on_select="rerun", selection_mode="single-object", key=key, height=420)
     except TypeError:  # 古いStreamlitでは、ピンを押せない地図になる
         st.pydeck_chart(deck)
+        if MAP_STYLE:
+            st.caption(MAP_CREDIT)
         return
+    if MAP_STYLE:
+        st.caption(MAP_CREDIT)
     try:
         picked = ev.selection.objects.get("spots", [])
     except (AttributeError, KeyError):
@@ -1386,10 +1418,10 @@ if S.menu:
             st.button("Area -" if S.menu_area else "Area +", key="menu-area", on_click=toggle_menu_area)  # 押すと13市が開く
             if S.menu_area:
                 for a in AREAS:
-                    st.button(AREA_EN.get(a, a), key=f"menu-sub-{a}", on_click=go, args=("browse",), kwargs={"area": a})
+                    st.button(a, key=f"menu-sub-{a}", on_click=go, args=("browse",), kwargs={"area": a})
         st.markdown('<div class="mgroup">Category</div>', unsafe_allow_html=True)
         for c in CATS:
-            st.button(CAT_EN.get(c, c), key=f"menu-sub-{c}", on_click=go, args=("browse",), kwargs={"cat": c})
+            st.button(c, key=f"menu-sub-{c}", on_click=go, args=("browse",), kwargs={"cat": c})
         st.markdown('<div class="mgroup"></div>', unsafe_allow_html=True)
         st.button("Ranking", key="menu-rank", on_click=go, args=("ranking",))  # ランキングだけのページ
         st.button("New", key="menu-new", on_click=go, args=("new",))  # 新着だけのページ
@@ -1423,7 +1455,7 @@ if page == "home":
             if t is None:
                 col.markdown('<div class="tr-label">Getting there</div>', unsafe_allow_html=True)
             else:
-                col.button(TRANSPORT_EN.get(t, t), key=f"tr-{t}", on_click=go, args=("browse",), kwargs={"tr": t})
+                col.button(t, key=f"tr-{t}", on_click=go, args=("browse",), kwargs={"tr": t})
     show_map(S.spots, "map-home")
     # ランキング：左に見出し、右に「すべて／カテゴリ」の切り替え（日本語）。その下に、横にスライドする10位まで
     rank_head()
