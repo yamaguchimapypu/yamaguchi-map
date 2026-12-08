@@ -160,19 +160,16 @@ div[data-baseweb="select"] > div:focus-within {{ border-color:{DARK} !important;
 [class*="st-key-slide-"] [data-testid="stColumn"], [class*="st-key-slide-"] [data-testid="column"] {{
     flex:0 0 clamp(210px, 23vw, 290px) !important; width:auto !important; min-width:0 !important;
     scroll-snap-align:start; }}
-/* 地図のピンにマウスを当てたときの、浮き上がる口コミカード（deck.gl の吹き出しの中に入る） */
-.ptip {{ width:236px; background:#fff; border:1px solid {LINE}; box-shadow:0 14px 30px rgba(34,58,45,.26), 0 2px 6px rgba(34,58,45,.12);
+/* お気に入りを読むための、見えない部品（画面には出さない） */
+.st-key-favreader {{ position:absolute; width:0; height:0; overflow:hidden; opacity:0; pointer-events:none; }}
+/* 地図のピンにマウスを当てたときの、浮き上がるカード（名前と写真だけ。deck.gl の吹き出しの中に入る） */
+.ptip {{ width:200px; background:#fff; border:1px solid {LINE}; box-shadow:0 14px 30px rgba(34,58,45,.26), 0 2px 6px rgba(34,58,45,.12);
     color:{INK}; font-family:{SANS}; letter-spacing:.04em; line-height:1.55; text-align:left; overflow:hidden;
     animation:ptipUp .2s ease-out; }}
 @keyframes ptipUp {{ from {{ opacity:0; transform:translateY(10px) scale(.97); }} to {{ opacity:1; transform:none; }} }}
 .ptip img {{ display:block; width:100%; aspect-ratio:4/3; object-fit:cover; background:{TINT}; }}
-.ptip-b {{ padding:.65rem .8rem .75rem; }}
-.ptip-t {{ color:{ACCENT}; font-size:.78rem; letter-spacing:.1em; }}
-.ptip-n {{ font-family:{SERIF}; font-size:1.12rem; font-weight:600; color:{DARK}; margin:.1rem 0 .15rem; line-height:1.35; }}
-.ptip-p {{ font-size:.86rem; color:{DARK}; }}
-.ptip-p span {{ margin-left:.8rem; color:{MUTED}; font-size:.8rem; }}
-.ptip-r {{ margin:.4rem 0 .45rem; font-size:.84rem; color:#3a4a41; white-space:normal; word-break:break-all; }}
-.ptip-g {{ border-top:1px solid {LINE}; padding-top:.4rem; color:{ACCENT}; font-size:.76rem; letter-spacing:.08em; }}
+.ptip-n {{ padding:.6rem .8rem .65rem; font-family:{SERIF}; font-size:1.05rem; font-weight:600; color:{DARK}; line-height:1.4;
+    white-space:normal; word-break:break-all; }}
 /* お気に入りのページの切り替え（Favorites ／ Share）。細い下線で、いまの方がわかる */
 .st-key-favtabs {{ margin:.2rem 0 1.6rem; }}
 .st-key-favtabs [data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap !important; justify-content:center;
@@ -920,6 +917,49 @@ def fav_sig(favs):
     return ".".join(str(i) for i in sorted(favs))
 
 
+# Streamlit Cloud は、ブラウザの cookie をサーバー（このプログラム）に渡さない決まりになっている。
+# なので「開き直したときに読む」は、ブラウザの中で動く小さな部品にやってもらい、結果だけ受け取る。
+FAV_READER_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>
+(function () {
+  var KEY = "__KEY__", done = false;
+  function send(type, data) {
+    var m = {isStreamlitMessage: true, type: type};
+    for (var k in data) m[k] = data[k];
+    window.parent.postMessage(m, "*");
+  }
+  function fromStorage() { try { return window.localStorage.getItem(KEY) || ""; } catch (e) { return ""; } }
+  function fromCookie() {
+    try { var m = document.cookie.match(new RegExp("(?:^|; )" + KEY + "=([^;]*)")); return m ? m[1] : ""; } catch (e) { return ""; }
+  }
+  window.addEventListener("message", function (ev) {
+    var d = ev.data;
+    if (done || !d || d.type !== "streamlit:render") return;
+    done = true;
+    send("streamlit:setComponentValue", {value: {ls: fromStorage(), ck: fromCookie()}, dataType: "json"});
+  });
+  send("streamlit:componentReady", {apiVersion: 1});
+  send("streamlit:setFrameHeight", {height: 0});
+})();
+</script></body></html>""".replace("__KEY__", FAV_COOKIE)
+
+
+def fav_reader():
+    """端末に残したお気に入りを、ブラウザから読んでくる部品を用意する（作れなければ None）"""
+    import pathlib
+    import tempfile
+    for base in (lambda: tempfile.gettempdir(), lambda: str(pathlib.Path(__file__).resolve().parent)):
+        try:
+            d = pathlib.Path(base()) / "yama_fav_reader"
+            d.mkdir(exist_ok=True)
+            f = d / "index.html"
+            if not f.exists() or f.read_text(encoding="utf-8") != FAV_READER_HTML:
+                f.write_text(FAV_READER_HTML, encoding="utf-8")
+            return st.components.v1.declare_component("yama_fav_reader", path=str(d))
+        except Exception:
+            continue
+    return None
+
+
 if REMOTE or "spots" not in S:  # 公開時は、画面を開くたびに読み直す（ほかの人の新しい投稿も見える）
     try:
         S.spots = load_spots()
@@ -932,7 +972,7 @@ if REMOTE or "spots" not in S:  # 公開時は、画面を開くたびに読み�
 S.setdefault("favs", set())
 for k, v in dict(page="home", area="すべて", cat="すべて", tr="すべて", sort="popular", q="", post_n=0, flash="",
                   detail_id=None, back="home", saved={}, unlocked=set(), fails=0, menu=False,
-                  rank_tab="すべて", shared_ids=[], fav_tab="list", menu_area=False).items():
+                  rank_tab="すべて", shared_ids=[], fav_tab="list", menu_area=False, fav_loaded=False).items():
     S.setdefault(k, v)
 if "booted" not in S:  # 開いた直後の1回だけ
     S.booted = True
@@ -949,6 +989,21 @@ if "booted" not in S:  # 開いた直後の1回だけ
         S.update(page="shared", shared_ids=listed)
     elif want == "post":  # ?p=post → すぐにクチコミを書く画面
         S.page = "post"
+if not S.fav_loaded:  # 開いた直後は、端末に残したお気に入りを、ブラウザに読んでもらう（1秒ほどで戻る）
+    got = None
+    try:
+        reader = fav_reader()
+        if reader is None:
+            S.fav_loaded = True
+        else:
+            with st.container(key="favreader"):
+                got = reader(key="fav_read", default=None)
+    except Exception:
+        S.fav_loaded = True
+    if isinstance(got, dict):
+        S.favs |= set(ids_from(got.get("ls", ""))) | set(ids_from(got.get("ck", "")))
+        S.fav_loaded = True
+        S.fav_sig = None if S.favs else ""  # あるときは、下で書きなおす（2つの保存先をそろえ、期限ものばす）
 _ids = {s["id"] for s in S.spots}
 S.favs = {i for i in S.favs if i in _ids}  # 消えた投稿は、お気に入りからも外す
 SAVE_COUNTS = load_saves()  # 画面を開くたびに読み直す（ほかの人の保存も反映される）
@@ -1201,17 +1256,10 @@ def map_zoom(df):
 
 
 def tip_html(s):
-    """ピンにマウスを当てたときに浮き上がる、口コミのカード。※ 投稿者が書いた文字は、必ず esc() で無害にしてから入れる"""
+    """ピンにマウスを当てたときに浮き上がる、名前と写真だけのカード。※ 投稿者が書いた文字は、必ず esc() で無害にしてから入れる"""
     names = photo_names(s)
     img = f'<img src="{html.escape(photo_url(names[0]), quote=True)}" alt="">' if names and REMOTE else ""  # 公開時だけ写真つき
-    review = str(s["review"]).replace("\n", " ")
-    review = review[:52] + ("…" if len(review) > 52 else "")
-    return (f'<div class="ptip">{img}<div class="ptip-b">'
-            f'<div class="ptip-t">{esc(s["area"])}　{esc(s["category"])}</div>'
-            f'<div class="ptip-n">{esc(s["name"])}</div>'
-            f'<div class="ptip-p">¥{int(s["budget"] or 0):,}<span>♥ {saves_of(s)}</span></div>'
-            f'<div class="ptip-r">{esc(review)}</div>'
-            '<div class="ptip-g">ピンを押すと、くわしく見られます →</div></div></div>')
+    return f'<div class="ptip">{img}<div class="ptip-n">{esc(s["name"])}</div></div>'
 
 
 def show_map(spots, key):
@@ -1709,15 +1757,17 @@ if S.get("scroll_top"):
         pass
 
 # ---------- お気に入りを、この端末に残す ----------
-# 変わったときだけ、ブラウザに小さなメモ（cookie）を書く。次に開いたとき、冒頭で読んで戻す。
+# 変わったときだけ、ブラウザに小さなメモ（localStorage と cookie の両方）を書く。次に開いたとき、冒頭で読んで戻す。
 # 名前や個人の情報は入らず、スポットの番号だけ。ブラウザのデータを消すと、いっしょに消える
 sig = fav_sig(S.favs)
 if sig != S.get("fav_sig", sig):
     S.fav_sig = sig
     try:
         st.components.v1.html(
-            "<script>try{const p=window.parent;"
-            f"p.document.cookie='{FAV_COOKIE}={sig}; max-age={31536000 if sig else 0}; path=/; SameSite=Lax'"
-            "+(p.location.protocol==='https:'?'; Secure':'');}catch(e){}</script>", height=0)
+            "<script>const p=window.parent;"
+            f"try{{p.document.cookie='{FAV_COOKIE}={sig}; max-age={31536000 if sig else 0}; path=/; SameSite=Lax'"
+            "+(p.location.protocol==='https:'?'; Secure':'');}catch(e){}"
+            f"try{{if('{sig}')p.localStorage.setItem('{FAV_COOKIE}','{sig}');else p.localStorage.removeItem('{FAV_COOKIE}');}}catch(e){{}}"
+            "</script>", height=0)
     except Exception:
         pass
