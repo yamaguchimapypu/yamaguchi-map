@@ -9,6 +9,7 @@ import re
 import secrets
 import unicodedata
 import uuid
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote
@@ -114,8 +115,25 @@ div[data-baseweb="select"] > div:focus-within {{ border-color:{DARK} !important;
     letter-spacing:.3em; font-size:.8rem; }}
 .pcount {{ position:absolute; left:.5rem; bottom:.5rem; background:rgba(28,37,32,.62); color:#fff; font-size:.78rem;
     letter-spacing:.14em; padding:.15rem .5rem; }}
+/* 写真が2枚以上のとき：横にスライド。写真・‹ ›・点は、カードを押す見えないボタン（z-index:2）より手前に置く */
+.ph-track {{ position:absolute; inset:0; z-index:3; display:flex; overflow-x:auto; overflow-y:hidden; cursor:pointer;
+    scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; }}
+.ph-track::-webkit-scrollbar {{ display:none; }}
+.ph-track img {{ flex:0 0 100%; width:100%; height:100%; object-fit:cover; scroll-snap-align:start; }}
+.ph.multi .ribbon, .ph.multi .pcount, .ph-dots {{ z-index:4; pointer-events:none; }}
+.ph-dots {{ position:absolute; left:0; right:0; bottom:.6rem; display:flex; justify-content:center; gap:5px; }}
+.ph-dots i {{ width:6px; height:6px; border-radius:50%; background:rgba(255,255,255,.55); box-shadow:0 0 2px rgba(0,0,0,.4); }}
+.ph-dots i.on {{ background:#fff; }}
+.ph-nav {{ position:absolute; top:50%; transform:translateY(-50%); z-index:5; width:30px; height:30px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center; background:rgba(255,255,255,.88); color:{DARK};
+    font-size:1.3rem; line-height:1; cursor:pointer; user-select:none; box-shadow:0 1px 4px rgba(0,0,0,.2); }}
+.ph-nav.prev {{ left:.4rem; }}
+.ph-nav.next {{ right:.4rem; }}
+.ph-nav:hover {{ background:#fff; }}
+@media (hover:hover) {{ .ph-nav {{ opacity:0; transition:opacity .2s; }} [class*="st-key-cardwrap-"]:hover .ph-nav {{ opacity:1; }} }}
 [class*="st-key-cardwrap-"] {{ position:relative; gap:0 !important; }}
 [class*="st-key-cardwrap-"]:hover .ph img {{ transform:scale(1.04); }}
+[class*="st-key-cardwrap-"]:hover .ph.multi img {{ transform:none; }}
 .ribbon {{ position:absolute; top:0; left:0; z-index:1; width:92px; height:92px; color:#fff;
     background:linear-gradient(135deg,{ACCENT} 50%,transparent 50%); font-family:{SERIF};
     font-variant-numeric:lining-nums; }}
@@ -160,6 +178,8 @@ div[data-baseweb="select"] > div:focus-within {{ border-color:{DARK} !important;
 [class*="st-key-slide-"] [data-testid="stColumn"], [class*="st-key-slide-"] [data-testid="column"] {{
     flex:0 0 clamp(210px, 23vw, 290px) !important; width:auto !important; min-width:0 !important;
     scroll-snap-align:start; }}
+/* 引き継ぎコードの枠 */
+.st-key-favcode {{ border:1px solid {LINE}; padding:.9rem 1.1rem .5rem; margin:.4rem 0 1.2rem; }}
 /* お気に入りを読むための、見えない部品（画面には出さない） */
 .st-key-favreader {{ position:absolute; width:0; height:0; overflow:hidden; opacity:0; pointer-events:none; }}
 /* 地図のピンにマウスを当てたときの、浮き上がるカード（名前と写真だけ。deck.gl の吹き出しの中に入る） */
@@ -393,6 +413,9 @@ MIN_CODE = 6   # パスワードの最低文字数
 MAX_FAILS = 5  # パスワードを間違えられる回数（1回の利用中）
 MAX_LIST = 50  # お気に入りリストの共有リンクに入れられるスポットの数
 FAV_COOKIE = "kuchikomi_favs"  # この端末にお気に入りを残すための小さなメモの名前
+CODE_COOKIE = "kuchikomi_favcode"  # 引き継ぎコードを、この端末に覚えておくためのメモの名前
+CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 引き継ぎコードに使う文字（見まちがえやすい I・O・0・1 は使わない）
+CODE_LEN = 8
 STORE_FAIL = "保存できませんでした。ネットの調子をみて、しばらくしてからもう一度試してください。"
 SAMPLE = [  # （名前, 場所, スポット, 予算, 交通手段）
     ("サンプルカフェA", "山口市", "カフェ", 800, "徒歩,バス"),
@@ -687,13 +710,38 @@ def photo_html(names, overlay=""):
     # overlay：写真の上に重ねるもの（順位のリボンなど）
     files = photo_names(names)
     if REMOTE:  # 公開時：写真は Supabase から直接読み込む（このサーバーを通らないので軽い）
-        first = photo_url(files[0]) if files else ""
+        srcs = [photo_url(f) for f in files]
     else:
-        first = next((f"data:image/jpeg;base64,{b}" for b in map(photo_b64, files) if b), "")
-    if not first:
+        srcs = [f"data:image/jpeg;base64,{b}" for b in map(photo_b64, files) if b]
+    if not srcs:
         return f'<div class="ph none">{overlay}NO PHOTO</div>'
-    count = f'<span class="pcount">{len(files)} PHOTOS</span>' if len(files) > 1 else ""
-    return f'<div class="ph">{overlay}<img src="{html.escape(first)}" alt="" loading="lazy">{count}</div>'
+    if len(srcs) == 1:
+        return f'<div class="ph">{overlay}<img src="{html.escape(srcs[0])}" alt="" loading="lazy"></div>'
+    # 2枚以上：写真を横に並べ、スワイプ（スマホ）や ‹ › ボタン（パソコン）で、ページを開かなくても全部見られる。
+    # 2枚目からは、近づいたときに読み込む（loading="lazy"）。動かす部分は PHOTO_DRIVER の小さなプログラム
+    imgs = "".join(f'<img src="{html.escape(u)}" alt=""{"" if i == 0 else " loading=" + chr(34) + "lazy" + chr(34)}>'
+                   for i, u in enumerate(srcs))
+    dots = "".join('<i class="on"></i>' if i == 0 else "<i></i>" for i in range(len(srcs)))
+    return (f'<div class="ph multi">{overlay}<div class="ph-track">{imgs}</div>'
+            '<span class="ph-nav prev" aria-hidden="true">‹</span><span class="ph-nav next" aria-hidden="true">›</span>'
+            f'<span class="pcount">1 / {len(srcs)}</span><div class="ph-dots" aria-hidden="true">{dots}</div></div>')
+
+
+# 写真のスライドを動かす、小さなプログラム（ブラウザの中で、1回だけ設定する）。
+# ・‹ › を押すと、1枚ぶん動く　・写真を押すと、カードを押したのと同じ（くわしいページが開く）　・動くと、点と「1 / 3」が変わる
+PHOTO_DRIVER = """<script>try{const p=window.parent;if(!p.__phDriver){p.__phDriver=true;const d=p.document;
+const idx=t=>Math.round(t.scrollLeft/Math.max(1,t.clientWidth));
+d.addEventListener('click',e=>{const el=e.target;if(!el||!el.closest)return;
+const nav=el.closest('.ph-nav');
+if(nav){e.preventDefault();e.stopPropagation();const t=nav.closest('.ph').querySelector('.ph-track');
+const k=Math.max(0,Math.min(t.children.length-1,idx(t)+(nav.classList.contains('next')?1:-1)));
+t.scrollTo({left:k*t.clientWidth,behavior:'smooth'});return;}
+const tr=el.closest('.ph-track');
+if(tr){const w=tr.closest('[class*="st-key-cardwrap-"]');const b=w&&w.querySelector('[class*="st-key-cd-"] button');
+if(b){e.preventDefault();e.stopPropagation();b.click();}}},true);
+d.addEventListener('scroll',e=>{const t=e.target;if(!t||!t.classList||!t.classList.contains('ph-track'))return;
+const n=idx(t),ph=t.closest('.ph');ph.querySelectorAll('.ph-dots i').forEach((x,i)=>x.classList.toggle('on',i===n));
+const c=ph.querySelector('.pcount');if(c)c.textContent=(n+1)+' / '+t.children.length;},true);}}catch(e){}</script>"""
 
 
 # ---------- 場所の名前から、住所と位置を探す ----------
@@ -921,26 +969,63 @@ def fav_sig(favs):
 # なので「開き直したときに読む」は、ブラウザの中で動く小さな部品にやってもらい、結果だけ受け取る。
 FAV_READER_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>
 (function () {
-  var KEY = "__KEY__", done = false;
+  var KEY = "__KEY__", CODE = "__CODE__", done = false;
   function send(type, data) {
     var m = {isStreamlitMessage: true, type: type};
     for (var k in data) m[k] = data[k];
     window.parent.postMessage(m, "*");
   }
-  function fromStorage() { try { return window.localStorage.getItem(KEY) || ""; } catch (e) { return ""; } }
-  function fromCookie() {
-    try { var m = document.cookie.match(new RegExp("(?:^|; )" + KEY + "=([^;]*)")); return m ? m[1] : ""; } catch (e) { return ""; }
+  function fromStorage(k) { try { return window.localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+  function fromCookie(k) {
+    try { var m = document.cookie.match(new RegExp("(?:^|; )" + k + "=([^;]*)")); return m ? m[1] : ""; } catch (e) { return ""; }
   }
   window.addEventListener("message", function (ev) {
     var d = ev.data;
     if (done || !d || d.type !== "streamlit:render") return;
     done = true;
-    send("streamlit:setComponentValue", {value: {ls: fromStorage(), ck: fromCookie()}, dataType: "json"});
+    send("streamlit:setComponentValue", {value: {ls: fromStorage(KEY), ck: fromCookie(KEY), code: fromStorage(CODE) || fromCookie(CODE)}, dataType: "json"});
   });
   send("streamlit:componentReady", {apiVersion: 1});
   send("streamlit:setFrameHeight", {height: 0});
 })();
-</script></body></html>""".replace("__KEY__", FAV_COOKIE)
+</script></body></html>""".replace("__KEY__", FAV_COOKIE).replace("__CODE__", CODE_COOKIE)
+
+
+# ---------- 引き継ぎコード（お気に入りを、サイトのデータベースにも残す） ----------
+# 名前もパスワードも要らない。♥を押すと、ランダムなコードが1つできて、お気に入りの番号がデータベースに入る。
+# ブラウザのデータが消えても、別のスマホやパソコンでも、このコードを入れれば戻せる。コードを知っている人だけが読める
+def new_code():
+    return "".join(secrets.choice(CODE_CHARS) for _ in range(CODE_LEN))
+
+
+def code_label(code):
+    return f"{code[:4]}-{code[4:]}"
+
+
+def clean_code(text):
+    """入力されたコードを、大文字・半角・ハイフンなしにそろえる。形がちがえば ''"""
+    t = re.sub(r"[^A-Z0-9]", "", unicodedata.normalize("NFKC", str(text or "")).upper())
+    return t if len(t) == CODE_LEN and all(c in CODE_CHARS for c in t) else ""
+
+
+def fetch_favlist(code):
+    """コードのお気に入り（番号の集まり）を返す。そのコードが無ければ None。つながらなければ StoreError"""
+    rows = _sb_json("GET", "/rest/v1/favlists", params={"select": "ids", "code": f"eq.{code}"})
+    if not isinstance(rows, list):
+        raise StoreError(f"GET /rest/v1/favlists: 形のちがう返事です: {str(rows)[:120]}")
+    return set(ids_from(rows[0].get("ids", ""))) if rows else None
+
+
+def create_favlist(favs):
+    code = new_code()
+    _sb("POST", "/rest/v1/favlists", json={"code": code, "ids": fav_sig(favs)}, headers={"Prefer": "return=minimal"})
+    return code
+
+
+def push_favlist(code, favs):
+    _sb("POST", "/rest/v1/favlists", params={"on_conflict": "code"},
+        json={"code": code, "ids": fav_sig(favs), "updated_at": datetime.now(timezone.utc).isoformat()},
+        headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
 
 
 def fav_reader():
@@ -972,7 +1057,8 @@ if REMOTE or "spots" not in S:  # 公開時は、画面を開くたびに読み�
 S.setdefault("favs", set())
 for k, v in dict(page="home", area="すべて", cat="すべて", tr="すべて", sort="popular", q="", post_n=0, flash="",
                   detail_id=None, back="home", saved={}, unlocked=set(), fails=0, menu=False,
-                  rank_tab="すべて", shared_ids=[], fav_tab="list", menu_area=False, fav_loaded=False).items():
+                  rank_tab="すべて", shared_ids=[], fav_tab="list", menu_area=False, fav_loaded=False,
+                  fav_code=None, fav_nosync=False, code_fails=0, code_msg=None, code_failed=False, code_err="").items():
     S.setdefault(k, v)
 if "booted" not in S:  # 開いた直後の1回だけ
     S.booted = True
@@ -1001,11 +1087,30 @@ if not S.fav_loaded:  # 開いた直後は、端末に残したお気に入り�
     except Exception:
         S.fav_loaded = True
     if isinstance(got, dict):
-        S.favs |= set(ids_from(got.get("ls", ""))) | set(ids_from(got.get("ck", "")))
+        early = set(S.favs)  # 返事が来る前に押した分
+        S.favs = early | set(ids_from(got.get("ls", ""))) | set(ids_from(got.get("ck", "")))
+        code = clean_code(got.get("code", "")) if REMOTE else ""
+        if code:  # この端末は、引き継ぎコードを覚えている → データベースのリストが正しい（ほかの端末での変更も入る）
+            try:
+                server = fetch_favlist(code)
+            except StoreError as e:  # 読めなかった。今回は、データベースには書かない（古い内容で上書きしないため）
+                log_error(e)
+                S.fav_code, S.fav_nosync = code, True
+            else:
+                if server is not None:
+                    S.fav_code, S.favs, S.fav_pushed = code, early | server, fav_sig(server)
         S.fav_loaded = True
-        S.fav_sig = None if S.favs else ""  # あるときは、下で書きなおす（2つの保存先をそろえ、期限ものばす）
+        S.fav_sig = None if (S.favs or S.fav_code) else ""  # あるときは、下で書きなおす（2つの保存先をそろえ、期限ものばす）
 _ids = {s["id"] for s in S.spots}
 S.favs = {i for i in S.favs if i in _ids}  # 消えた投稿は、お気に入りからも外す
+if REMOTE and S.fav_loaded and S.favs and not S.fav_code and not S.code_failed:  # 引き継ぎコードが、まだ無ければ作る
+    try:
+        S.fav_code, S.fav_nosync, S.fav_pushed = create_favlist(S.favs), False, fav_sig(S.favs)
+        if not S.flash:
+            S.flash = "お気に入りを引き継ぐための「引き継ぎコード」ができました。右上のハート（お気に入り）で見られます。"
+    except StoreError as e:  # 表（favlists）がまだ無いときなど。サイトはそのまま使える（端末にだけ残る）
+        log_error(e)
+        S.code_failed, S.code_err = True, str(e)
 SAVE_COUNTS = load_saves()  # 画面を開くたびに読み直す（ほかの人の保存も反映される）
 
 
@@ -1045,6 +1150,59 @@ def close_menu():
 
 def toggle_menu_area():  # メニューの Area（市の一覧）を開く・閉じる
     S.menu_area = not S.menu_area
+
+
+def restore_code():
+    """入れられたコードのお気に入りを、この端末に戻す（いまのお気に入りに足す）"""
+    S.code_msg = None
+    if S.code_fails >= MAX_FAILS:
+        S.code_msg = ("warn", "コードを何度も間違えました。いったんブラウザを閉じて、もう一度開いてください。")
+        return
+    code = clean_code(S.get("code_in", ""))
+    if not code:
+        S.code_msg = ("warn", "コードの形がちがいます。英数字8文字です（例：ABCD-2345）。")
+        return
+    if code == S.fav_code:
+        S.code_msg = ("ok", "このコードは、いま使っているコードです。")
+        return
+    try:
+        server = fetch_favlist(code)
+    except StoreError as e:
+        log_error(e)
+        S.code_msg = ("warn", STORE_FAIL)
+        return
+    if server is None:
+        S.code_fails += 1
+        S.code_msg = ("warn", "このコードは見つかりませんでした。文字を見なおしてください。")
+        return
+    S.favs |= {i for i in server if i in {s["id"] for s in S.spots}}  # いまのお気に入りに、足す
+    S.fav_code, S.fav_nosync, S.fav_pushed, S.code_in = code, False, None, ""
+    S.code_msg = ("ok", f"お気に入りを戻しました（{len(S.favs)}件）。")
+
+
+def code_box():
+    """引き継ぎコード。お気に入りがブラウザから消えたときや、ほかのスマホ・パソコンで使いたいときに使う"""
+    if not REMOTE:  # 練習用（自分のパソコンだけ）では出さない
+        return
+    msg, S.code_msg = S.code_msg, None
+    with card_box("favcode"):
+        st.markdown("**引き継ぎコード**")
+        if S.fav_code:
+            st.code(code_label(S.fav_code), language=None)
+            st.caption("スクリーンショットやメモに残しておくと、お気に入りがブラウザから消えたときや、ほかのスマホ・パソコンで"
+                       "使いたいときに、このコードで戻せます。名前やパスワードは要りません。このコードを知っている人は、あなたの"
+                       "お気に入りの一覧を見られます（友だちに送るときは、Share のリンクを使ってください）。")
+        elif S.code_failed:
+            st.caption("引き継ぎコードを、いま作れませんでした。お気に入りは、この端末には残ります。")
+            with st.expander("サイトを管理している方へ（エラーの内容）"):
+                st.code(S.code_err, language=None)
+        else:
+            st.caption("♡ を押して保存すると、ここに引き継ぎコードが出ます。")
+        if msg:
+            (st.success if msg[0] == "ok" else st.warning)(msg[1])
+        with st.expander("コードを持っているとき（お気に入りを戻す）"):
+            st.text_input("引き継ぎコード", key="code_in", placeholder="ABCD-2345")
+            st.button("このコードで戻す", key="code-go", on_click=restore_code)
 
 
 def set_fav_tab(tab):  # お気に入りのページの Favorites ／ Share の切り替え
@@ -1556,6 +1714,7 @@ elif page == "favs":
     rows = [s for s in S.spots if s["id"] in S.favs]
     if not rows:
         st.info("まだ保存したスポットがありません。気になる場所の「♡ 保存」を押してみてください。")
+        code_box()  # 消えてしまったお気に入りを、コードで戻せる
     else:
         with card_box("favtabs"):  # 一覧 ／ Share（友だちに送る）の切り替え
             for col, (t, label) in zip(st.columns(2), [("list", "Favorites"), ("share", "Share")]):
@@ -1573,10 +1732,12 @@ elif page == "favs":
             if is_local_url(url):
                 st.warning("いまは自分のパソコンの中のアドレスです。サイトを公開したあとに作ったリンクを、友だちに送ってください。")
             qr_box(url, "favorites")
-            st.caption("お気に入りは、この端末（このブラウザ）にも残ります。ほかの端末でも見たいときは、このリンクを開いてください。")
+            st.caption("お気に入りは、この端末（このブラウザ）にも残ります。ほかの端末でも見たいときは、このリンクを開いてください。"
+                       + ("　自分のほかの端末で使うだけなら、Favorites の「引き継ぎコード」が便利です。" if REMOTE else ""))
             with st.expander("リンクのはじめの部分が、サイトのアドレスとちがうとき"):
                 st.text_input("このサイトのURL（公開したURLに書きかえてください）", value=site_url(), key="site_in")
         else:
+            code_box()
             show_map(rows, "map-favs")
             cards(rows, "fav")
 
@@ -1756,18 +1917,34 @@ if S.get("scroll_top"):
     except Exception:  # 使えない版では、何もしない（下のほうが表示されるだけ）
         pass
 
+if not S.get("ph_driver"):  # 写真のスライドを動かすプログラムは、開いたとき1回だけ（見えない部品）
+    S.ph_driver = True
+    try:
+        st.components.v1.html(PHOTO_DRIVER, height=0)
+    except Exception:
+        pass
+
 # ---------- お気に入りを、この端末に残す ----------
 # 変わったときだけ、ブラウザに小さなメモ（localStorage と cookie の両方）を書く。次に開いたとき、冒頭で読んで戻す。
 # 名前や個人の情報は入らず、スポットの番号だけ。ブラウザのデータを消すと、いっしょに消える
+def js_put(name, value):  # ブラウザに、cookie と localStorage の両方で書く（空なら消す）。値は数字・英大文字だけ
+    return (f"try{{p.document.cookie='{name}={value}; max-age={31536000 if value else 0}; path=/; SameSite=Lax'"
+            "+(p.location.protocol==='https:'?'; Secure':'');}catch(e){}"
+            f"try{{if('{value}')p.localStorage.setItem('{name}','{value}');else p.localStorage.removeItem('{name}');}}catch(e){{}}")
+
+
 sig = fav_sig(S.favs)
-if sig != S.get("fav_sig", sig):
-    S.fav_sig = sig
+cur_code = S.fav_code or ""
+if sig != S.get("fav_sig", sig) or cur_code != S.get("code_written", cur_code):
+    S.fav_sig, S.code_written = sig, cur_code
     try:
         st.components.v1.html(
-            "<script>const p=window.parent;"
-            f"try{{p.document.cookie='{FAV_COOKIE}={sig}; max-age={31536000 if sig else 0}; path=/; SameSite=Lax'"
-            "+(p.location.protocol==='https:'?'; Secure':'');}catch(e){}"
-            f"try{{if('{sig}')p.localStorage.setItem('{FAV_COOKIE}','{sig}');else p.localStorage.removeItem('{FAV_COOKIE}');}}catch(e){{}}"
-            "</script>", height=0)
+            "<script>const p=window.parent;" + js_put(FAV_COOKIE, sig) + js_put(CODE_COOKIE, cur_code) + "</script>", height=0)
     except Exception:
         pass
+if REMOTE and S.fav_code and S.fav_loaded and not S.fav_nosync and sig != S.get("fav_pushed"):  # データベースのリストも、同じにする
+    try:
+        push_favlist(S.fav_code, S.favs)
+        S.fav_pushed = sig
+    except StoreError as e:
+        log_error(e)
