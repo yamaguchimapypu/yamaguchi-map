@@ -1413,20 +1413,31 @@ def map_zoom(df):
     return max(8.2, min(11.5, math.log2(500 / span)))
 
 
-def tip_html(s):
-    """ピンにマウスを当てたときに浮き上がる、名前と写真だけのカード。※ 投稿者が書いた文字は、必ず esc() で無害にしてから入れる"""
+# ピンにマウスを当てたときに浮き上がる、名前と写真だけのカード。
+# ※ 地図の吹き出しは「型（html）」の {列の名前} の部分に、値を入れる仕組み。型の中の HTML は絵として出るが、
+#   値に入れた HTML は、安全のため、文字（<div…）のまま出てしまう。なので、枠（HTML）は型に書き、値は文字だけにする
+TIP_HTML = '<div class="ptip"><img src="{tphoto}" alt=""><div class="ptip-n">{tname}</div></div>'
+NO_PHOTO_URI = "data:image/svg+xml," + quote(  # 写真がないときの、薄い緑の四角（記号は全部 % の形にしてある）
+    f'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"><rect width="4" height="3" fill="{TINT}"/></svg>', safe="")
+
+
+def tip_photo(s):
     names = photo_names(s)
-    img = f'<img src="{html.escape(photo_url(names[0]), quote=True)}" alt="">' if names and REMOTE else ""  # 公開時だけ写真つき
-    return f'<div class="ptip">{img}<div class="ptip-n">{esc(s["name"])}</div></div>'
+    return photo_url(names[0]) if names and REMOTE else NO_PHOTO_URI  # 公開時だけ写真つき（パソコン内の写真は重いので出さない）
+
+
+def tip_text(text):
+    """吹き出しに出す名前。HTML で意味をもつ記号は、見た目の近い全角にする（どう扱われても安全なように）"""
+    return str(text).translate(str.maketrans({"&": "＆", "<": "＜", ">": "＞", '"': "”", "'": "’"}))
 
 
 def show_map(spots, key):
     df = pd.DataFrame(spots)
     if df.empty:
         return
-    tips = {s["id"]: tip_html(s) for s in spots}
-    df["tip"] = df["id"].map(tips)
-    df = df[["id", "name", "lat", "lon", "tip"]].copy()
+    df["tphoto"] = df["id"].map({s["id"]: tip_photo(s) for s in spots})
+    df["tname"] = df["id"].map({s["id"]: tip_text(s["name"]) for s in spots})
+    df = df[["id", "name", "lat", "lon", "tphoto", "tname"]].copy()
     df[["lat", "lon"]] = df[["lat", "lon"]].apply(pd.to_numeric, errors="coerce")
     df = df.dropna(subset=["lat", "lon"])
     if df.empty:
@@ -1451,7 +1462,7 @@ def show_map(spots, key):
         font_family='"Noto Sans JP, Hiragino Sans, Yu Gothic, sans-serif"', character_set=literal_chars(df["name"]))
     deck = pdk.Deck(
         layers=[layer, cities, labels], map_style=MAP_STYLE,
-        tooltip={"html": "{tip}", "style": {"backgroundColor": "transparent", "color": INK, "padding": "0",
+        tooltip={"html": TIP_HTML, "style": {"backgroundColor": "transparent", "color": INK, "padding": "0",
                                             "fontFamily": SANS.replace("'", "")}},
         initial_view_state=pdk.ViewState(latitude=df["lat"].mean(), longitude=df["lon"].mean(), zoom=map_zoom(df)))
     try:
