@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import html
+import itertools
 import json
 import math
 import os
@@ -211,6 +212,14 @@ div[data-baseweb="select"] > div:focus-within {{ border-color:{DARK} !important;
 .st-key-ft-share .stButton > button::before, .st-key-ft-on-share .stButton > button::before {{ content:""; position:absolute;
     left:0; top:50%; width:20px; height:20px; margin-top:-10px; background:currentColor; {MASK}
     -webkit-mask-image:{ICON_SHARE}; mask-image:{ICON_SHARE}; }}
+@media (max-width:600px) {{  /* 切り替えが3つになったので、せまい画面では、間をつめる */
+    .st-key-favtabs [data-testid="stHorizontalBlock"] {{ gap:.9rem !important; }}
+    .st-key-favtabs .stButton > button, .st-key-favtabs .stButton > button p {{ font-size:.92rem !important; letter-spacing:.06em !important; }}
+    .st-key-ft-share .stButton > button, .st-key-ft-on-share .stButton > button {{ padding-left:1.6rem !important; }}
+    .pl-dh small {{ display:block; margin:.3rem 0 0; }}
+    .pl-t {{ width:3.9rem; font-size:1.05rem; }}
+    .pl-mv {{ margin-left:4.9rem; }}
+}}
 @media (max-width:900px) {{  /* 幅がせまいと、見出しを1行目に、切り替えを2行目に（はみ出さないように折り返す） */
     .st-key-rankhead [data-testid="stHorizontalBlock"] {{ flex-wrap:wrap !important; gap:.2rem 1.1rem !important; }}
     .st-key-rankhead [data-testid="stColumn"]:first-child, .st-key-rankhead [data-testid="column"]:first-child {{
@@ -277,6 +286,19 @@ div[data-baseweb="select"] > div:focus-within {{ border-color:{DARK} !important;
 .sec-en {{ font-family:{SERIF}; font-size:2.2rem; font-weight:500; letter-spacing:.06em; color:{INK}; line-height:1.2; }}
 .sec-ja {{ font-size:.78rem; color:{MUTED}; letter-spacing:.2em; margin-top:.2rem; }}
 .sec-en.jp {{ font-size:1.6rem; letter-spacing:.12em; }}  /* 日本語だけの見出し */
+/* 旅行プラン */
+.pl-day {{ margin:1.6rem 0 .4rem; }}
+.pl-dh {{ font-family:{SERIF}; font-size:1.5rem; font-weight:500; letter-spacing:.08em; color:{INK};
+    border-bottom:1px solid {LINE}; padding-bottom:.4rem; margin-bottom:.7rem; }}
+.pl-dh small {{ font-family:inherit; font-size:.78rem; color:{MUTED}; letter-spacing:.06em; margin-left:.9rem; }}
+.pl-row {{ display:flex; gap:1rem; }}
+.pl-t {{ flex:none; width:4.6rem; font-family:{SERIF}; font-size:1.2rem; color:{ACCENT}; line-height:1.4; padding-top:.1rem; }}
+.pl-t small {{ display:block; font-size:.78rem; color:{MUTED}; line-height:1.3; }}
+.pl-b {{ flex:1; border-left:1px solid {LINE}; padding:0 0 .5rem 1rem; min-width:0; }}
+.pl-nm {{ font-weight:500; line-height:1.5; margin-top:.2rem; }}
+.pl-mv {{ margin-left:5.6rem; border-left:1px dashed {LINE}; padding:.1rem 0 .55rem 1rem; color:{MUTED}; font-size:.82rem; }}
+.pl-lunch .pl-t {{ color:{MUTED}; }}
+.pl-lunch .pl-nm {{ color:{MUTED}; font-weight:400; }}
 /* ホームの New の下の「View more」：まん中に置いた、細い線の丸いボタン（押すと濃くなる） */
 .st-key-new-more {{ margin-top:1.6rem; }}
 .st-key-new-more .stButton {{ display:flex; justify-content:center; }}
@@ -415,6 +437,17 @@ MAX_FAILS = 5  # パスワードを間違えられる回数（1回の利用中�
 MAX_LIST = 50  # お気に入りリストの共有リンクに入れられるスポットの数
 NEAR_KM = 15   # 「近くのおすすめ」に出す、距離の上限（km）
 NEAR_N = 5     # 「近くのおすすめ」に出す件数
+PLAN_MAX = 10  # 旅行プランに入れられる場所の数
+STAY_MIN = {"食": 70, "カフェ": 60, "自然": 90, "遊び": 120, "歴史・アート": 80, "その他": 60}  # 1か所ですごす時間の目安（分）
+SPEED_KMH = {"車": 40, "電車": 35, "バス": 25, "自転車": 13, "徒歩": 4.5}  # 移動の速さの目安（道のり）
+WAIT_MIN = {"車": 5, "電車": 10, "バス": 10, "自転車": 0, "徒歩": 0}      # 駐車・待ち時間の目安（分）
+ROAD_FACTOR = 1.3          # まっすぐの距離 → 道のり（目安の倍率）
+PLAN_STARTS = list(range(7 * 60, 12 * 60 + 1, 30))  # 出発の時間の選択肢（分）
+PLAN_END = 19 * 60         # 1日の終わりの目安（19:00）。これをこえると「時間がたりない」と知らせる
+LUNCH = (11 * 60, 14 * 60)  # お昼ごはんの時間帯（この間に「食」のスポットに着くのが理想）
+DAY_LABELS = {1: "日帰り", 2: "1泊2日", 3: "2泊3日"}
+GMAP_MODE = {"車": "driving", "電車": "transit", "バス": "transit", "自転車": "bicycling", "徒歩": "walking"}
+TR_ICON = {"車": "🚗", "電車": "🚃", "バス": "🚌", "自転車": "🚲", "徒歩": "🚶"}
 FAV_COOKIE = "kuchikomi_favs"  # この端末にお気に入りを残すための小さなメモの名前
 CODE_COOKIE = "kuchikomi_favcode"  # 引き継ぎコードを、この端末に覚えておくためのメモの名前
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 引き継ぎコードに使う文字（見まちがえやすい I・O・0・1 は使わない）
@@ -1208,7 +1241,7 @@ def code_box():
             st.button("このコードで戻す", key="code-go", on_click=restore_code)
 
 
-def set_fav_tab(tab):  # お気に入りのページの Favorites ／ Share の切り替え
+def set_fav_tab(tab):  # お気に入りのページの Favorites ／ Share ／ 旅行プラン の切り替え
     S.fav_tab = tab
 
 
@@ -1661,6 +1694,254 @@ def owner_panel(spot):
                 st.rerun()
 
 
+# ---------- 旅行プラン（お気に入りから、まわる順番・時間・移動の目安を、自動で作る） ----------
+# AIではなく、場所の位置・カテゴリ・交通手段から計算する。営業時間や道の混みぐあいは考えない（あくまで目安）。
+def fmt_t(m):  # 分 → 「9:05」
+    m = int(m)
+    return f"{m // 60}:{m % 60:02d}"
+
+
+def fmt_dur(m):  # 分 → 「1時間15分」「40分」
+    h, mm = divmod(int(round(m)), 60)
+    return f"{h}時間{mm}分" if h and mm else (f"{h}時間" if h else f"{mm}分")
+
+
+def leg_min(m, tr):
+    """2つの場所のあいだの移動時間の目安（分、5分きざみ）。まっすぐの距離から、道のりと待ち時間を見積もる"""
+    if m < 100:
+        return 0
+    mins = m * ROAD_FACTOR / 1000 / SPEED_KMH.get(tr, 40) * 60 + (WAIT_MIN.get(tr, 0) if m >= 500 else 0)
+    return int(math.ceil(mins / 5.0) * 5)
+
+
+def stay_min(spot):
+    return STAY_MIN.get(spot["category"], 60)
+
+
+def _plen(order, D):
+    return sum(D[a][b] for a, b in zip(order, order[1:]))
+
+
+def _two_opt(order, D):
+    best, improved = list(order), True
+    while improved:
+        improved = False
+        for i in range(len(best) - 1):
+            for j in range(i + 1, len(best)):
+                new = best[:i] + best[i:j + 1][::-1] + best[j + 1:]
+                if _plen(new, D) < _plen(best, D) - 1e-9:
+                    best, improved = new, True
+    return best
+
+
+def plan_tour(D):
+    """全部を1回ずつまわる、道のりがいちばん短い順番（出発点は自由）。8か所まではすべて試す"""
+    n = len(D)
+    if n <= 2:
+        return list(range(n))
+    if n <= 8:
+        return list(min(itertools.permutations(range(n)), key=lambda o: _plen(o, D)))
+    best = None
+    for first in range(n):
+        order, left = [first], set(range(n)) - {first}
+        while left:
+            nxt = min(left, key=lambda j: (D[order[-1]][j], j))
+            order.append(nxt)
+            left.remove(nxt)
+        order = _two_opt(order, D)
+        if best is None or _plen(order, D) < _plen(best, D):
+            best = order
+    return best
+
+
+def split_days(order, days, T, stays):
+    """順番を、日数ぶんに区切る。1日の長さ（すごす時間＋移動）が、なるべくそろうように。どの日も最低1か所"""
+    n = len(order)
+    days = max(1, min(days, n))
+    cum, t = [], 0
+    for k, i in enumerate(order):
+        t += (T[order[k - 1]][i] if k else 0) + stays[i]
+        cum.append(t)
+    cuts, prev = [], 0
+    for d in range(1, days):
+        target = cum[-1] * d / days
+        cut = min(range(prev + 1, n - (days - d) + 1), key=lambda c: (abs(cum[c - 1] - target), c))
+        cuts.append(cut)
+        prev = cut
+    bounds = [0] + cuts + [n]
+    return [order[a:b] for a, b in zip(bounds, bounds[1:])]
+
+
+def _day_cost(order, spots, T, D, start):
+    """1日の順番の良さ（小さいほどよい）。移動時間＋「食」のスポットがお昼の時間帯からはずれた分"""
+    t, move, foods = start, 0, []
+    for k, i in enumerate(order):
+        if k:
+            move += T[order[k - 1]][i]
+            t += T[order[k - 1]][i]
+        if spots[i]["category"] == "食":
+            foods.append(t)
+        t += stay_min(spots[i])
+    miss = min(max(0, LUNCH[0] - a, a - LUNCH[1]) for a in foods) if foods else 0
+    return (move + miss, _plen(order, D))
+
+
+def refine_day(order, spots, T, D, start):
+    if len(order) < 3 or len(order) > 7:  # 7か所まではすべての順番を試す
+        return list(order)
+    return list(min(itertools.permutations(order), key=lambda o: _day_cost(o, spots, T, D, start)))
+
+
+def schedule_day(order, spots, T, D, start):
+    """1日ぶんの時間割。お昼の時間帯に「食」のスポットに着かないときは、お昼ごはんの1時間を入れる"""
+    items, t = [], start
+    for k, i in enumerate(order):
+        if k:
+            mv = T[order[k - 1]][i]
+            items.append(dict(type="move", min=mv, m=D[order[k - 1]][i]))
+            t += mv
+        stay = stay_min(spots[i])
+        items.append(dict(type="spot", i=i, arr=t, dep=t + stay, stay=stay))
+        t += stay
+    if not any(it["type"] == "spot" and spots[it["i"]]["category"] == "食" and LUNCH[0] <= it["arr"] <= LUNCH[1] for it in items):
+        for k, it in enumerate(items[:-1]):  # 最初に 11:30 をすぎて終わる場所のあとに入れる（遅すぎるときは入れない）
+            if it["type"] == "spot" and it["dep"] >= 11 * 60 + 30:
+                if it["dep"] <= 14 * 60 + 30:
+                    for later in items[k + 1:]:
+                        if later["type"] == "spot":
+                            later["arr"] += 60
+                            later["dep"] += 60
+                    items.insert(k + 1, dict(type="lunch", start=it["dep"], end=it["dep"] + 60))
+                break
+    ends = [it["dep"] for it in items if it["type"] == "spot"]
+    return dict(items=items, spots=[spots[i] for i in order], start=start, end=ends[-1],
+                move=sum(it["min"] for it in items if it["type"] == "move"),
+                budget=sum(int(spots[i]["budget"] or 0) for i in order), over=ends[-1] > PLAN_END)
+
+
+def plan_geo(spots, tr):
+    """場所どうしの距離（m）・移動時間（分）の表と、全体をまわる順番。日数や出発の時間を変えても、この部分は使いまわせる"""
+    pts = [_latlon(s) for s in spots]
+    D = [[meters(a[0], a[1], b[0], b[1]) for b in pts] for a in pts]
+    T = [[leg_min(d, tr) for d in row] for row in D]
+    return dict(spots=spots, tr=tr, D=D, T=T, order=plan_tour(D))
+
+
+def plan_days(geo, start, days):
+    spots, T, D = geo["spots"], geo["T"], geo["D"]
+    stays = [stay_min(s) for s in spots]
+    chunks = split_days(geo["order"], days, T, stays)
+    return dict(tr=geo["tr"], start=start,
+                days=[schedule_day(refine_day(c, spots, T, D, start), spots, T, D, start) for c in chunks])
+
+
+def recommend_days(geo, start):
+    """どの日も PLAN_END までに終わる、いちばん短い日数（3日まで）"""
+    top = min(3, len(geo["spots"]))
+    for d in range(1, top + 1):
+        if not any(day["over"] for day in plan_days(geo, start, d)["days"]):
+            return d
+    return top
+
+
+def route_url(spots, tr):
+    """Googleマップで、順番どおりの道すじを開くリンク（2か所以上のとき）"""
+    ll = []
+    for s in spots:
+        p = _latlon(s)
+        ll.append(f"{p[0]:.6f},{p[1]:.6f}")
+    if len(ll) < 2:
+        return ""
+    url = f"https://www.google.com/maps/dir/?api=1&origin={ll[0]}&destination={ll[-1]}&travelmode={GMAP_MODE.get(tr, 'driving')}"
+    if len(ll) > 2:
+        url += "&waypoints=" + quote("|".join(ll[1:-1]), safe=",")
+    return url
+
+
+def plan_day_html(n, day, tr):
+    rows, sp = [], iter(day["spots"])
+    for it in day["items"]:
+        if it["type"] == "spot":
+            s = next(sp)
+            rows.append(f'<div class="pl-row"><div class="pl-t">{fmt_t(it["arr"])}<small>〜{fmt_t(it["dep"])}</small></div>'
+                        f'<div class="pl-b"><span class="tag">{esc(s["category"])}</span><div class="pl-nm">{esc(s["name"])}</div>'
+                        f'<div class="meta">{esc(s["area"])}　・　約{it["stay"]}分　・　予算 ¥{int(s["budget"] or 0):,}</div></div></div>')
+        elif it["type"] == "move":
+            far = f"{it['m'] / 1000:.1f}km"
+            rows.append(f'<div class="pl-mv">{TR_ICON.get(tr, "")} ' + (f'{esc(tr)}で約{it["min"]}分（{far}）' if it["min"] else "すぐ近く") + '</div>')
+        else:
+            rows.append(f'<div class="pl-row pl-lunch"><div class="pl-t">{fmt_t(it["start"])}<small>〜{fmt_t(it["end"])}</small></div>'
+                        '<div class="pl-b"><div class="pl-nm">お昼ごはん</div><div class="meta">お店は、自由に選んでください</div></div></div>')
+    link = route_url(day["spots"], tr)
+    link = (f'<div class="meta"><a href="{html.escape(link)}" target="_blank" rel="noopener" class="maplink">'
+            '🗺 この日の道すじをGoogleマップで開く</a></div>') if link else ""
+    return (f'<div class="pl-day"><div class="pl-dh">{n}日目<small>{fmt_t(day["start"])}〜{fmt_t(day["end"])}　・　'
+            f'移動 {fmt_dur(day["move"])}　・　予算の目安 約{day["budget"]:,}円</small></div>'
+            + "".join(rows) + link + '</div>')
+
+
+def plan_text(plan):
+    """LINEなどに貼りつける用の文章"""
+    tr = plan["tr"]
+    lines = [f"やまぐちオススメマップの旅行プラン（{tr}・{DAY_LABELS.get(len(plan['days']), '')}）"]
+    for n, day in enumerate(plan["days"], 1):
+        lines.append(f"■{n}日目")
+        sp = iter(day["spots"])
+        for it in day["items"]:
+            if it["type"] == "spot":
+                s = next(sp)
+                lines.append(f"{fmt_t(it['arr'])} {s['name']}（{s['category']}）")
+            elif it["type"] == "move":
+                lines.append(f"　↓ {tr}で約{it['min']}分" if it["min"] else "　↓ すぐ近く")
+            else:
+                lines.append(f"{fmt_t(it['start'])} お昼ごはん")
+    lines.append("※時間は目安です。お店の営業時間は、出かける前に確かめてください。")
+    return "\n".join(lines)
+
+
+def plan_tab(rows):
+    """お気に入りのページの「旅行プラン」。行きたい場所を選ぶと、順番と時間割を自動で作る"""
+    st.markdown("**お気に入りから、旅行プランを自動で作る**")
+    st.caption("行きたい場所を選ぶと、まわる順番・時間・移動の目安をまとめます。場所の位置と、カテゴリ（食・カフェ・自然など）から"
+               "計算した目安です。お店の営業時間や、道のこみぐあいは考えていないので、出かける前に確かめてください。")
+    st.caption(f"行きたい場所（{PLAN_MAX}か所まで）")
+    picked = []
+    for k, s in enumerate(rows):
+        pin = _latlon(s) is not None
+        label = f"{s['name']}（{s['area']}・{s['category']}）" + ("" if pin else "　※ピンの位置がないので、入れられません")
+        if st.checkbox(label, value=pin and k < PLAN_MAX, key=f"pl-{s['id']}", disabled=not pin) and pin:
+            picked.append(s)
+    if len(picked) > PLAN_MAX:
+        st.caption(f"{PLAN_MAX}か所をこえているので、上から{PLAN_MAX}か所で作りました。")
+        picked = picked[:PLAN_MAX]
+    c1, c2, c3 = st.columns(3)
+    tr = c1.selectbox("移動の手段", TRANSPORTS, key="pl-tr")
+    start = c2.selectbox("出発の時間", PLAN_STARTS, index=PLAN_STARTS.index(9 * 60), format_func=fmt_t, key="pl-start")
+    if not picked:
+        st.info("行きたい場所を、1か所以上えらんでください。")
+        return
+    geo = plan_geo(picked, tr)
+    rec = recommend_days(geo, start)
+    days = c3.selectbox("日数", [1, 2, 3], index=rec - 1, format_func=lambda d: DAY_LABELS[d], key="pl-days")
+    st.caption(f"この条件のおすすめは「{DAY_LABELS[rec]}」です（1日を{fmt_t(PLAN_END)}までに終える目安）。")
+    if days > len(picked):
+        st.caption(f"場所の数より日数が多いので、{len(picked)}日で作りました。")
+    plan = plan_days(geo, start, days)
+    total_move = sum(d["move"] for d in plan["days"])
+    st.markdown(f"**{len(picked)}か所　・　{DAY_LABELS.get(len(plan['days']), '')}　・　{esc(tr)}　・　"
+                f"移動は合わせて{fmt_dur(total_move)}　・　予算の目安 約{sum(d['budget'] for d in plan['days']):,}円**")
+    late = [n for n, d in enumerate(plan["days"], 1) if d["over"]]
+    if late:
+        st.warning(f"{'・'.join(f'{n}日目' for n in late)}は、{fmt_t(PLAN_END)}をすぎます。日数をふやすか、場所をへらすと、ゆとりができます。")
+    if tr in ("徒歩", "自転車") and any(it["type"] == "move" and it["min"] > 60 for d in plan["days"] for it in d["items"]):
+        st.warning(f"{tr}だと、1時間をこえる移動があります。車や電車に変えてみてください。")
+    for n, day in enumerate(plan["days"], 1):
+        st.markdown(plan_day_html(n, day, tr), unsafe_allow_html=True)
+    st.caption("宿泊先・お店（お昼ごはん以外）は入っていません。時間は目安です。")
+    with st.expander("LINEやメモに貼りつける用の文章"):
+        st.code(plan_text(plan), language=None)  # 右上のボタンでコピーできる
+
+
 def hero():
     st.markdown('<div class="hero"><div class="hero-en">YAMAGUCHI OSUSUME MAP</div>'
                 '<div class="hero-title">やまぐちオススメマップ</div>'
@@ -1774,9 +2055,11 @@ elif page == "favs":
         code_box()  # 消えてしまったお気に入りを、コードで戻せる
     else:
         with card_box("favtabs"):  # 一覧 ／ Share（友だちに送る）の切り替え
-            for col, (t, label) in zip(st.columns(2), [("list", "Favorites"), ("share", "Share")]):
+            for col, (t, label) in zip(st.columns(3), [("list", "Favorites"), ("share", "Share"), ("plan", "旅行プラン")]):
                 col.button(label, key=f"ft-on-{t}" if S.fav_tab == t else f"ft-{t}", on_click=set_fav_tab, args=(t,))
-        if S.fav_tab == "share":
+        if S.fav_tab == "plan":
+            plan_tab(rows)
+        elif S.fav_tab == "share":
             st.markdown("**お気に入りリストを、友だちに送る**")
             url = list_url(S.favs)
             st.caption("このリンクを開いた人に、あなたのお気に入りが一覧で見えます。リンクに入るのはスポットの番号だけで、"
