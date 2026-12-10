@@ -276,6 +276,7 @@ div[data-baseweb="select"] > div:focus-within {{ border-color:{DARK} !important;
 .sec {{ margin:2.6rem 0 1rem; }}
 .sec-en {{ font-family:{SERIF}; font-size:2.2rem; font-weight:500; letter-spacing:.06em; color:{INK}; line-height:1.2; }}
 .sec-ja {{ font-size:.78rem; color:{MUTED}; letter-spacing:.2em; margin-top:.2rem; }}
+.sec-en.jp {{ font-size:1.6rem; letter-spacing:.12em; }}  /* 日本語だけの見出し */
 /* ホームの New の下の「View more」：まん中に置いた、細い線の丸いボタン（押すと濃くなる） */
 .st-key-new-more {{ margin-top:1.6rem; }}
 .st-key-new-more .stButton {{ display:flex; justify-content:center; }}
@@ -412,6 +413,8 @@ MAX_PHOTOS = 5
 MIN_CODE = 6   # パスワードの最低文字数
 MAX_FAILS = 5  # パスワードを間違えられる回数（1回の利用中）
 MAX_LIST = 50  # お気に入りリストの共有リンクに入れられるスポットの数
+NEAR_KM = 15   # 「近くのおすすめ」に出す、距離の上限（km）
+NEAR_N = 5     # 「近くのおすすめ」に出す件数
 FAV_COOKIE = "kuchikomi_favs"  # この端末にお気に入りを残すための小さなメモの名前
 CODE_COOKIE = "kuchikomi_favcode"  # 引き継ぎコードを、この端末に覚えておくためのメモの名前
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 引き継ぎコードに使う文字（見まちがえやすい I・O・0・1 は使わない）
@@ -1491,6 +1494,49 @@ def transport_input(key, current=()):
     return ",".join(picked)
 
 
+def near_label(m):
+    if m < 100:
+        return "すぐ近く"
+    r = int(round(m / 50) * 50)
+    return f"約{r}m" if r < 1000 else f"約{m / 1000:.1f}km"
+
+
+def _latlon(spot):
+    try:
+        lat, lon = float(spot["lat"]), float(spot["lon"])
+    except (TypeError, ValueError, KeyError):
+        return None
+    return None if lat != lat or lon != lon else (lat, lon)  # nan（位置が無い）は対象外
+
+
+def nearby(spot):
+    """この投稿から NEAR_KM 以内のスポットを、近い順に（距離, スポット）で。ピンの位置が無いときは空"""
+    here = _latlon(spot)
+    if not here:
+        return []
+    out = []
+    for s in S.spots:
+        there = _latlon(s)
+        if s["id"] == spot["id"] or not there:
+            continue
+        d = meters(here[0], here[1], there[0], there[1])
+        if d <= NEAR_KM * 1000:
+            out.append((d, s))
+    out.sort(key=lambda x: (x[0], -x[1]["id"]))  # 同じ距離なら新しい順
+    return out[:NEAR_N]
+
+
+def nearby_section(spot):
+    near = nearby(spot)
+    if not near:
+        return
+    st.markdown('<div class="sec"><div class="sec-en jp">近くのおすすめ</div></div>', unsafe_allow_html=True)
+    st.caption(f"この場所から{NEAR_KM}km以内の投稿です。「約〇km」は、まっすぐ測った距離です。")
+    for col, (d, s) in zip(st.columns(NEAR_N), near):
+        with col:
+            one_card(s, "near", near_label(d))
+
+
 def owner_panel(spot):
     sid = spot["id"]
     if not spot["edit_hash"]:  # パスワードのない古い投稿：最初に決めた人が持ち主になる
@@ -1803,6 +1849,7 @@ elif page == "detail":
                     st.map(pt, color=ACCENT)
                 except TypeError:  # 古いStreamlitでは色の指定ができない
                     st.map(pt)
+        nearby_section(spot)
         st.divider()
         owner_panel(spot)
 
