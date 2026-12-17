@@ -299,6 +299,25 @@ div[data-baseweb="select"] > div:focus-within {{ border-color:{DARK} !important;
 .pl-mv {{ margin-left:5.6rem; border-left:1px dashed {LINE}; padding:.1rem 0 .55rem 1rem; color:{MUTED}; font-size:.82rem; }}
 .pl-lunch .pl-t {{ color:{MUTED}; }}
 .pl-lunch .pl-nm {{ color:{MUTED}; font-weight:400; }}
+/* 今日はどこ行く？ルーレット */
+.st-key-rl-cta {{ margin:1.4rem 0 .2rem; }}
+.st-key-rl-cta .stButton, .st-key-rl-go .stButton, .st-key-rl-shuffle .stButton {{ display:flex; justify-content:center; }}
+.st-key-rl-cta .stButton > button, .st-key-rl-shuffle .stButton > button {{ width:auto; min-height:0; padding:.7rem 2.6rem;
+    border:1px solid {DARK}; background:transparent; color:{DARK}; transition:background .25s, color .25s; }}
+.st-key-rl-cta .stButton > button p, .st-key-rl-shuffle .stButton > button p {{ font-size:1rem; font-weight:500; letter-spacing:.14em; margin:0; }}
+.st-key-rl-cta .stButton > button:hover, .st-key-rl-cta .stButton > button:focus:not(:active), .st-key-rl-cta .stButton > button:active,
+.st-key-rl-shuffle .stButton > button:hover, .st-key-rl-shuffle .stButton > button:focus:not(:active), .st-key-rl-shuffle .stButton > button:active {{
+    background:{DARK}; border-color:{DARK}; color:#fff; }}
+.st-key-rl-go {{ margin:.6rem 0 .2rem; }}
+.st-key-rl-go .stButton > button {{ width:auto; min-height:0; padding:.85rem 4.2rem; border:1px solid {DARK}; background:{DARK}; color:#fff;
+    transition:background .25s; }}
+.st-key-rl-go .stButton > button p {{ font-size:1.15rem; font-weight:600; letter-spacing:.2em; margin:0; color:#fff; }}
+.st-key-rl-go .stButton > button:hover, .st-key-rl-go .stButton > button:focus:not(:active), .st-key-rl-go .stButton > button:active {{
+    background:{ACCENT}; border-color:{ACCENT}; color:#fff; }}
+[class*="st-key-rl-spin-"] {{ opacity:0; animation:rlIn .7s ease 4.6s forwards; }}  /* 回りおわってから、結果を出す */
+@keyframes rlIn {{ from {{ opacity:0; transform:translateY(12px); }} to {{ opacity:1; transform:none; }} }}
+@media (prefers-reduced-motion: reduce) {{ [class*="st-key-rl-spin-"] {{ animation-delay:.8s; }} }}
+.rl-say {{ font-family:{SERIF}; font-size:1.5rem; text-align:center; color:{DARK}; letter-spacing:.08em; margin:1.2rem 0 .8rem; }}
 /* ホームの New の下の「View more」：まん中に置いた、細い線の丸いボタン（押すと濃くなる） */
 .st-key-new-more {{ margin-top:1.6rem; }}
 .st-key-new-more .stButton {{ display:flex; justify-content:center; }}
@@ -448,6 +467,11 @@ LUNCH = (11 * 60, 14 * 60)  # お昼ごはんの時間帯（この間に「食�
 DAY_LABELS = {1: "日帰り", 2: "1泊2日", 3: "2泊3日"}
 GMAP_MODE = {"車": "driving", "電車": "transit", "バス": "transit", "自転車": "bicycling", "徒歩": "walking"}
 TR_ICON = {"車": "🚗", "電車": "🚃", "バス": "🚌", "自転車": "🚲", "徒歩": "🚶"}
+ROULETTE_N = 8      # ルーレットに出す場所の数（候補が多いときは、この中からランダムに選ぶ）
+ROULETTE_H = 440    # ルーレット（動く部品）の高さ
+RL_BUDGETS = {"いくらでも": None, "〜500円": 500, "〜1,000円": 1000, "〜2,000円": 2000}  # 予算の絞り込み（上限）
+RL_SAY = {"食": "今日のごはんは、ここ！", "カフェ": "ひと休みは、ここで。", "自然": "外の空気を吸いに行こう！",
+          "遊び": "思いっきり遊ぼう！", "歴史・アート": "ちょっと文化にふれよう。", "その他": "今日は、ここに行こう！"}
 FAV_COOKIE = "kuchikomi_favs"  # この端末にお気に入りを残すための小さなメモの名前
 CODE_COOKIE = "kuchikomi_favcode"  # 引き継ぎコードを、この端末に覚えておくためのメモの名前
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 引き継ぎコードに使う文字（見まちがえやすい I・O・0・1 は使わない）
@@ -1094,7 +1118,8 @@ S.setdefault("favs", set())
 for k, v in dict(page="home", area="すべて", cat="すべて", tr="すべて", sort="popular", q="", post_n=0, flash="",
                   detail_id=None, back="home", saved={}, unlocked=set(), fails=0, menu=False,
                   rank_tab="すべて", shared_ids=[], fav_tab="list", menu_area=False, fav_loaded=False,
-                  fav_code=None, fav_nosync=False, code_fails=0, code_msg=None, code_failed=False, code_err="").items():
+                  fav_code=None, fav_nosync=False, code_fails=0, code_msg=None, code_failed=False, code_err="",
+                  rl=None, rl_f=dict(area="すべて", cat="すべて", budget="いくらでも", favs=False)).items():
     S.setdefault(k, v)
 if "booted" not in S:  # 開いた直後の1回だけ
     S.booted = True
@@ -1942,6 +1967,124 @@ def plan_tab(rows):
         st.code(plan_text(plan), language=None)  # 右上のボタンでコピーできる
 
 
+# ---------- 今日はどこ行く？ルーレット ----------
+# 回る輪の絵は、画面の中の小さな部品（JavaScript）。どこに止まるかは、Python（random）が先に決めて、部品に渡す。
+ROULETTE_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:transparent;font-family:'Noto Sans JP','Hiragino Sans','Yu Gothic',sans-serif;color:__INK__;overflow:hidden}
+.box{display:flex;flex-direction:column;align-items:center;padding:18px 0 0}
+.stage{position:relative;width:min(340px,86vw);aspect-ratio:1/1}
+canvas{width:100%;height:100%;display:block;border-radius:50%;box-shadow:0 6px 26px rgba(34,58,45,.2)}
+.ptr{position:absolute;left:50%;top:-14px;margin-left:-14px;width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:28px solid __DARK__;filter:drop-shadow(0 2px 2px rgba(0,0,0,.25));z-index:3}
+.hub{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:#fff;border:2px solid __DARK__;display:flex;align-items:center;justify-content:center;font:600 13px 'Cormorant Garamond',serif;letter-spacing:.12em;color:__DARK__;z-index:2}
+.say{margin-top:18px;min-height:1.8em;font-size:1.1rem;font-weight:500;letter-spacing:.06em;text-align:center;opacity:0;transition:opacity .5s}
+.say.on{opacity:1}
+</style></head><body><div class="box"><div class="stage"><div class="ptr"></div><canvas id="c" width="680" height="680" role="img" aria-label="行き先ルーレット"></canvas><div class="hub">GO</div></div><div class="say" id="say"></div></div>
+<script>
+var D = __DATA__;
+(function(){
+var cv=document.getElementById('c'), ctx=cv.getContext('2d'), say=document.getElementById('say');
+var N=D.names.length, A=Math.PI*2/N, R=cv.width/2, COL=['#e3eae4','#cfe0d5','#f4efe4','#dbe8df'];
+function label(n){var a=Array.from(String(n));return a.length>8?a.slice(0,7).join('')+'…':a.join('');}
+function draw(hi){
+  ctx.clearRect(0,0,cv.width,cv.height);
+  for(var i=0;i<N;i++){
+    var s=-Math.PI/2+i*A, c=COL[i%COL.length];
+    if(N>1&&N%2===1&&i===N-1)c='#bcd3c4';
+    ctx.beginPath();ctx.moveTo(R,R);ctx.arc(R,R,R-4,s,s+A);ctx.closePath();
+    ctx.fillStyle=(i===hi)?'#f7dc9a':c;ctx.fill();
+    ctx.lineWidth=(i===hi)?6:3;ctx.strokeStyle=(i===hi)?'__DARK__':'#fff';ctx.stroke();
+  }
+  for(var j=0;j<N;j++){
+    ctx.save();ctx.translate(R,R);ctx.rotate(-Math.PI/2+(j+.5)*A);
+    ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillStyle='__INK__';
+    var t=label(D.names[j]),px=30,maxw=R-40-78;
+    do{ctx.font='600 '+px+'px "Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif';px-=2;}while(ctx.measureText(t).width>maxw&&px>16);
+    ctx.fillText(t,R-40,0);ctx.restore();
+  }
+}
+var n=D.win,dur=(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)?0.6:4.2;
+var deg=(n===null)?0:360*5-((n+.5+D.jit)*360/N);
+function done(){draw(n);say.textContent='今日は「'+D.names[n]+'」！';say.className='say on';if(navigator.vibrate)navigator.vibrate(60);}
+draw(-1);
+if(n===null){say.textContent='「まわす！」を押してね';say.className='say on';}
+else if(D.spin){
+  cv.style.transform='rotate(0deg)';
+  setTimeout(function(){cv.style.transition='transform '+dur+'s cubic-bezier(.12,.6,.08,1)';cv.style.transform='rotate('+deg+'deg)';},60);
+  setTimeout(done,dur*1000+150);
+}else{cv.style.transform='rotate('+(deg%360)+'deg)';done();}
+})();
+</script></body></html>""".replace("__INK__", INK).replace("__DARK__", DARK)
+
+
+def roulette_html(names, win, spin, jit):
+    """ルーレットの部品のHTML。win は止まる場所の番号（まだなら None）、spin は「いま回す」か、jit は止まる位置のずれ（-0.35〜0.35）"""
+    data = json.dumps(dict(names=[str(n) for n in names], win=win, spin=bool(spin), jit=round(float(jit), 4)), ensure_ascii=False)
+    data = data.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")  # 名前に </script> があっても、部品が壊れないように
+    return ROULETTE_HTML.replace("__DATA__", data)
+
+
+def rl_pool(f):
+    """条件（エリア・カテゴリ・予算の上限・お気に入りだけ）に合う投稿"""
+    cap = RL_BUDGETS.get(f["budget"])
+    return [s for s in S.spots
+            if f["area"] in ("すべて", s["area"]) and f["cat"] in ("すべて", s["category"])
+            and (cap is None or int(s["budget"] or 0) <= cap)
+            and (not f["favs"] or s["id"] in S.favs)]
+
+
+def spin_roulette():
+    rl = S.rl
+    if rl and rl["ids"]:
+        rl.update(win=random.choice(rl["ids"]), spin=True, n=rl["n"] + 1, jit=random.uniform(-.35, .35))
+
+
+def reshuffle_roulette():
+    S.rl = None  # 次の表示で、候補からえらびなおす
+
+
+def roulette_page():
+    st.markdown('<div class="sec"><div class="sec-en jp">今日はどこ行く？ルーレット</div></div>', unsafe_allow_html=True)
+    st.caption("条件をえらんで「まわす！」を押すと、みんなの投稿から、行き先を1か所、ランダムに決めます。")
+    f = S.rl_f
+    areas, cats, buds = ["すべて", *AREAS], ["すべて", *CATS], list(RL_BUDGETS)
+    c1, c2, c3, c4 = st.columns(4)
+    f["area"] = c1.selectbox("エリア", areas, index=areas.index(f["area"]) if f["area"] in areas else 0, key="rl-area")
+    f["cat"] = c2.selectbox("カテゴリ", cats, index=cats.index(f["cat"]) if f["cat"] in cats else 0, key="rl-cat")
+    f["budget"] = c3.selectbox("予算", buds, index=buds.index(f["budget"]) if f["budget"] in buds else 0, key="rl-budget")
+    # お気に入りが0件のときは、チェックを押せない。前のチェックが残っていても、無いものとして扱う（候補が0件になって抜けられなくなるのを防ぐ）
+    f["favs"] = bool(S.favs) and c4.checkbox("お気に入りの中から", value=bool(f["favs"]), key="rl-favs", disabled=not S.favs)
+    pool = rl_pool(f)
+    if not pool:
+        st.info("この条件に合う投稿が、まだありません。条件をゆるめてみてください。")
+        return
+    # 候補（ルーレットに出す場所）は、条件が変わるまで同じものを使う。多いときは、ランダムに ROULETTE_N か所
+    sig = (f["area"], f["cat"], f["budget"], bool(f["favs"]), tuple(sorted(s["id"] for s in pool)))
+    if not S.rl or S.rl["sig"] != sig:
+        S.rl = dict(sig=sig, ids=[s["id"] for s in random.sample(pool, min(len(pool), ROULETTE_N))],
+                    win=None, spin=False, n=0, jit=0.0)
+    rl = S.rl
+    by_id = {s["id"]: s for s in pool}
+    st.caption(f"候補は{len(pool)}か所" + (f"。その中から、ランダムに{ROULETTE_N}か所がルーレットに出ます。" if len(pool) > ROULETTE_N else "。"))
+    with card_box("rl-go"):
+        st.button("まわす！" if rl["win"] is None else "もう一回！", key="rl-go-btn", on_click=spin_roulette)
+    win = rl["win"] if rl["win"] in by_id else None
+    spin = bool(rl["spin"]) and win is not None
+    st.components.v1.html(roulette_html([by_id[i]["name"] for i in rl["ids"]], rl["ids"].index(win) if win is not None else None,
+                                        spin, rl["jit"]), height=ROULETTE_H)
+    rl["spin"] = False  # 次の表示では、回さずに止まった絵を出す
+    if win is not None:
+        s = by_id[win]
+        # 回っているあいだは、結果を隠しておく（CSSで、回りおわるころに出てくる）。つぎに回すときも動くよう、キーを交互に変える
+        with card_box(f"rl-spin-{rl['n'] % 2}" if spin else "rl-result"):
+            st.markdown(f'<div class="rl-say">{esc(RL_SAY.get(s["category"], RL_SAY["その他"]))}</div>', unsafe_allow_html=True)
+            _, mid, _ = st.columns([1, 1.3, 1])
+            with mid:
+                one_card(s, "rl", "今日はここ！")
+    if len(pool) > ROULETTE_N:
+        with card_box("rl-shuffle"):
+            st.button("候補を入れかえる", key="rl-shuffle-btn", on_click=reshuffle_roulette)
+
+
 def hero():
     st.markdown('<div class="hero"><div class="hero-en">YAMAGUCHI OSUSUME MAP</div>'
                 '<div class="hero-title">やまぐちオススメマップ</div>'
@@ -1975,6 +2118,7 @@ if S.menu:
         st.markdown('<div class="mgroup"></div>', unsafe_allow_html=True)
         st.button("Ranking", key="menu-rank", on_click=go, args=("ranking",))  # ランキングだけのページ
         st.button("New", key="menu-new", on_click=go, args=("new",))  # 新着だけのページ
+        st.button("今日はどこ行く？", key="menu-roulette", on_click=go, args=("roulette",))  # ルーレット
         st.button("My posts", key="menu-mine", on_click=go, args=("mine",))
 
 # ---------- 上のバー ----------
@@ -1999,6 +2143,8 @@ if page == "home":
     if not S.spots:  # 公開した直後など、まだ1件も投稿が無いとき
         st.info("まだクチコミがありません。最初の1件を、あなたが書いてみませんか？")
         st.button("Write a review", key="empty-post", on_click=go, args=("post",))
+    with card_box("rl-cta"):  # 遊び：今日はどこ行く？ルーレット
+        st.button("今日はどこ行く？ルーレット", key="rl-cta-btn", on_click=go, args=("roulette",))
     # 状況タグ（交通手段）：押すと「さがす」ページが、その交通手段で絞り込まれて開く
     with card_box("trbar"):
         for col, t in zip(st.columns(len(TRANSPORTS) + 1), [None, *TRANSPORTS]):
@@ -2023,6 +2169,9 @@ elif page == "ranking":  # メニューの Ranking：ランキングだけを出
 elif page == "new":  # メニューの New：新着だけを出す
     title_en("NEW")
     cards(sorted(S.spots, key=lambda s: s["id"], reverse=True), "newall")
+
+elif page == "roulette":  # 今日はどこ行く？ルーレット
+    roulette_page()
 
 elif page == "browse":
     section("EXPLORE", "さがす")
